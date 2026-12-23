@@ -22,8 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkg_owner import table_of_contents  # noqa: E402
 
 
-# Account names that are common words; matching them would flag every file.
-GENERIC_NAMES = {"user", "users", "admin", "administrator", "owner", "guest", "default", "public", "home"}
+# Account names that are common words, and those of GitHub's machines; matching
+# them would flag every file. A path into their home directory still counts.
+GENERIC_NAMES = {"user", "users", "admin", "administrator", "owner", "guest", "default", "public", "home",
+                 "runner", "runneradmin"}
 
 
 # A home directory path with the account name, in any spelling of the separators.
@@ -50,8 +52,8 @@ def has_home_path(data):
 
 def markers():
     home = str(Path.home())
-    found = {home, home.replace("\\", "/"), os.environ.get("USER", "")}
-    for name in (Path.home().name, os.environ.get("USERNAME", "")):
+    found = {home, home.replace("\\", "/")}
+    for name in (Path.home().name, os.environ.get("USER", ""), os.environ.get("USERNAME", "")):
         if name.lower() not in GENERIC_NAMES:
             found.add(name)
     # Windows machine names often carry the owner's name (e.g. NAME-PC).
