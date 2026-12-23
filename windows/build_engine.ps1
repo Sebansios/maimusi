@@ -62,6 +62,9 @@ $piArgs += @('--collect-data', 'kiwipiepy_model', '--collect-data', 'pint',
            "$Root\engine\hangul_engine_main.py")
 & $Python @piArgs
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }
+# pip's install records name the account folder of this PC; nothing reads them at run time.
+Get-ChildItem "$Work\dist" -Recurse -File -Include RECORD, INSTALLER, REQUESTED, direct_url.json |
+    Where-Object { $_.Directory.Name -like '*.dist-info' } | Remove-Item -Force
 
 Write-Host '== engine smoke test'
 $exe = "$Work\dist\MaimusiEngine\MaimusiEngine.exe"

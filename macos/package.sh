@@ -120,6 +120,8 @@ for lang in ko en; do
 done
 COPYFILE_DISABLE=1 productbuild --quiet --distribution "$STAGE/distribution.xml" --package-path "$STAGE" \
     --resources "$STAGE/resources" "$STAGE/$NAME.pkg"
+# The table of contents names the owner of the staged files: this Mac's account.
+python3 "$ROOT/tools/pkg_owner.py" "$STAGE/$NAME.pkg"
 if [ -n "${INSTALLER_IDENTITY:-}" ]; then
     productsign --sign "$INSTALLER_IDENTITY" "$STAGE/$NAME.pkg" "$DIST/$NAME.pkg"
 else

@@ -29,6 +29,7 @@ rm -rf "$out"
 mkdir -p "$out/stage/usr/lib/maimusi" "$out/stage/usr/share/ibus/component" "$out/stage/usr/share/doc/maimusi/licenses"
 stage="$out/stage"
 lib="$stage/usr/lib/maimusi"
+export RUSTFLAGS="--remap-path-prefix=$root=/src --remap-path-prefix=$HOME=/build"
 CARGO_TARGET_DIR="$root/linux/build/cargo" cargo build --manifest-path "$root/core/Cargo.toml" --release --locked
 install -m755 "$root/linux/build/cargo/release/libhangul_core.so" "$lib/"
 install -m755 "$root/linux/ibus-engine-maimusi" "$lib/"
@@ -99,6 +100,7 @@ cp "$root/core/vendor/unicode-segmentation-1.12.0"/LICENSE-* "$licenses/unicode-
 # licences included, is read by desktop users.
 chmod -R a+rX "$stage/usr"
 if find "$stage/usr" ! -perm -a+r -print | grep .; then echo 'Unreadable files in payload' >&2; exit 1; fi
+python3 "$root/tools/privacy_scan.py" "$stage"
 if [ "$format" = deb ]; then
   mkdir "$stage/DEBIAN"
   arch=$(dpkg --print-architecture)

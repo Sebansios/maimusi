@@ -39,6 +39,12 @@ bool ensureForeground() {
     if (ours(GetForegroundWindow())) return true;
     SwitchToThisWindow(g_target, TRUE);
     SetForegroundWindow(g_target);
+    if (!ours(GetForegroundWindow())) {
+        // Windows keeps background programs from taking the front, but activates a window that is restored.
+        ShowWindow(g_target, SW_MINIMIZE);
+        ShowWindow(g_target, SW_RESTORE);
+        SetForegroundWindow(g_target);
+    }
     for (int i = 0; i < 30 && !ours(GetForegroundWindow()); ++i) Sleep(50);
     return ours(GetForegroundWindow());
 }

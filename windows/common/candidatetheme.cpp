@@ -135,6 +135,25 @@ bool parseColor(const char *hex, D2D1_COLOR_F &out) {
 
 const wchar_t *familyName(Family family) { return family == Family::Serif ? L"Batang" : L"Malgun Gothic"; }
 
+// The accent color as text: Windows gives one shade for light and dark, and the
+// default blue is hard to read on dark. Mixed with white (or black) up to 4.5:1.
+static D2D1_COLOR_F readableAccent(D2D1_COLOR_F c, bool dark) {
+    auto luminance = [](D2D1_COLOR_F v) {
+        auto linear = [](float x) { return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * linear(v.r) + 0.7152f * linear(v.g) + 0.0722f * linear(v.b);
+    };
+    const float ground = luminance(dark ? rgba(0.17f, 0.17f, 0.17f, 1) : rgba(0.95f, 0.95f, 0.95f, 1));
+    const float target = dark ? 1.f : 0.f;
+    for (int i = 0; i < 20; ++i) {
+        float own = luminance(c);
+        if ((std::max(own, ground) + 0.05f) / (std::min(own, ground) + 0.05f) >= 4.5f) break;
+        c.r += (target - c.r) * 0.1f;
+        c.g += (target - c.g) * 0.1f;
+        c.b += (target - c.b) * 0.1f;
+    }
+    return c;
+}
+
 Palette palette(const Theme &t, bool dark, D2D1_COLOR_F accent) {
     // The HUD material is always dark; system colors follow it (macOS: vibrantDark).
     if (t.backdrop == Backdrop::Hud) dark = true;
@@ -142,7 +161,7 @@ Palette palette(const Theme &t, bool dark, D2D1_COLOR_F accent) {
     // macOS labelColor and secondaryLabelColor.
     p.text = hexOr(t.text, dark ? rgba(1, 1, 1, 0.85f) : rgba(0, 0, 0, 0.85f));
     p.secondary = hexOr(t.secondary, dark ? rgba(1, 1, 1, 0.55f) : rgba(0, 0, 0, 0.5f));
-    p.selectionFill = hexOr(t.selectionColor, accent);
+    p.selectionFill = hexOr(t.selectionColor, t.selection == Selection::Fill ? accent : readableAccent(accent, dark));
     p.selectionText = hexOr(t.selectionText, t.selection == Selection::Fill ? rgba(1, 1, 1, 1) : p.selectionFill);
     // The fills macOS uses for its own offscreen pictures of the materials.
     const char *fill = nullptr, *edge = nullptr;

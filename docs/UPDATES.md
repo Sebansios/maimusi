@@ -103,6 +103,8 @@ payload:
 시작한다. `tools/publish_update.py`가 이 순서를 지킨다.
 
 1. 설치 파일(pkg·zip·exe)을 R2 `maimusi/maimusi/<이름>`에 올리고 공개 주소에서 받아 SHA-256을 대조한다.
+   Cloudflare가 `.zip`과 `.exe`를 하루 동안 캐시하므로, 같은 이름을 덮어쓰거나 지워도 이전 파일이 계속 나갈 수 있다.
+   파일을 바꿔야 하면 캐시도 비우고, HEAD가 아니라 실제로 내려받아 확인한다. 받은 파일로 개인정보 검사를 한 번 더 한다.
 2. `python3 tools/publish_update.py --platform macos --key /path/to/signing-key.key --file build/dist/Maimusi-0.5.4.pkg --notes notes.txt`
    - 공개 주소의 설치 파일이 로컬과 같지 않으면 멈춘다.
    - 지금 올라가 있는 업데이트 정보보다 빌드가 높지 않으면 멈춘다(설명만 고칠 때 `--allow-same-build`).

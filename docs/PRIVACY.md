@@ -86,9 +86,12 @@
 
 ## 배포물과 저장소
 
-- `tools/privacy_scan.py`: 빌드 시점에 홈 경로, 로그인 이름, 전역 git 이름·이메일(+`PRIVACY_MARKERS`)을
-  모아 앱 번들, pkg(펼친 내용 포함), zip, PyInstaller 내장 아카이브와 파이썬 바이트코드까지 검사합니다.
-  찾은 위치만 출력하고 검사어 자체는 출력하지 않습니다. `macos/package.sh`는 검사가 통과해야 끝납니다.
+- `tools/privacy_scan.py`: 빌드 시점에 홈 경로, 로그인 이름, 전역 git 이름·이메일(+`PRIVACY_MARKERS`와
+  Git에 넣지 않는 `local/privacy_markers.txt`)을 모아 앱 번들, pkg(펼친 내용과 압축된 파일 목록), zip,
+  PyInstaller 내장 아카이브와 파이썬 바이트코드까지 검사합니다. 누구의 것이든 홈 폴더 경로가 있으면 실패합니다
+  (외부 부품에 원래 들어 있는 경로는 예외). 찾은 위치만 출력하고 검사어 자체는 출력하지 않습니다. 세 운영체제의
+  포장 스크립트는 검사가 통과해야 끝납니다.
+- pkg의 파일 소유자는 `tools/pkg_owner.py`가 root로 바꿉니다. Windows 엔진에서는 pip의 설치 기록을 뺍니다.
 - 빌드는 Rust `--remap-path-prefix`, Swift `-file-prefix-map`으로 빌드 경로를 지우고 바이너리를 strip합니다.
 - pkg 페이로드는 cpio로 직접 만들어 확장 속성·AppleDouble 파일이 들어가지 않습니다.
 - 개인 말뭉치, 입력 기록, 학습 프로필, 계정 정보는 저장소에 넣지 않습니다. `build/`와 기기별 환경

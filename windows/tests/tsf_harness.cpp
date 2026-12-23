@@ -4,7 +4,10 @@
 // the system makes for a key press), so the window need not be in front and
 // nothing can reach other applications. --sendinput uses the real keyboard
 // path instead (needs the foreground; do not touch the keyboard meanwhile).
-// Usage: tsf_harness.exe [--sendinput] [--snap FILE] [--ms] [--imm|--rich] [scenario | --keys KEYS]
+// --front keeps the in-process keys but brings the window to the front first:
+// Windows 11 26H2 activates no input method, Microsoft's included, for a window
+// that never had the foreground. Both stop as soon as another window is in front.
+// Usage: tsf_harness.exe [--front|--sendinput] [--snap FILE] [--ms] [--imm|--rich] [scenario | --keys KEYS]
 // Build (x64 Native Tools prompt; vcvarsall x86 for the 32-bit DLL):
 //   cl /utf-8 /std:c++20 /EHsc /O2 /DUNICODE /D_UNICODE windows\tests\tsf_harness.cpp ole32.lib imm32.lib user32.lib gdi32.lib
 #include <windows.h>
@@ -43,16 +46,26 @@ bool ensureForeground() {
     if (GetForegroundWindow() == g_main) return true;
     SwitchToThisWindow(g_main, TRUE);
     SetForegroundWindow(g_main);
+    if (GetForegroundWindow() != g_main) {
+        // Windows keeps background programs from taking the front, but activates a window it restores.
+        ShowWindow(g_main, SW_MINIMIZE);
+        ShowWindow(g_main, SW_RESTORE);
+        SetForegroundWindow(g_main);
+    }
     SetFocus(g_edit);
     for (int i = 0; i < 20 && GetForegroundWindow() != g_main; ++i) Sleep(50);
     return GetForegroundWindow() == g_main;
 }
 
+void requireFront() {
+    if (ensureForeground()) return;
+    std::printf("harness window is not in the foreground; stopping\n");
+    std::fflush(stdout);
+    ExitProcess(3);
+}
+
 void key(WORD vk, bool up, bool extended = false) {
-    if (!up && !ensureForeground()) {
-        std::printf("harness window is not in the foreground; stopping\n");
-        ExitProcess(3);
-    }
+    if (!up) requireFront();
     INPUT in{};
     in.type = INPUT_KEYBOARD;
     in.ki.wVk = vk;
@@ -61,7 +74,7 @@ void key(WORD vk, bool up, bool extended = false) {
     SendInput(1, &in, sizeof in);
 }
 
-bool g_sendInput = false;
+bool g_sendInput = false, g_front = false;
 
 void inject(WORD vk, bool shift, bool extended) {
     ITfThreadMgr *tm = nullptr;
@@ -419,6 +432,11 @@ int main(int argc, char **argv) {
         --argc;
         ++argv;
     }
+    if (argc > 1 && std::string(argv[1]) == "--front") {
+        g_front = true;
+        --argc;
+        ++argv;
+    }
     if (argc > 1 && std::string(argv[1]) == "--ms") {
         g_ms = true;
         --argc;
@@ -459,7 +477,7 @@ int main(int argc, char **argv) {
     if (rich) SendMessageW(g_edit, WM_USER + 204 /* EM_SETEDITSTYLE */, 0x00010000 /* SES_USECTF */, 0x00010000);
     HFONT font = CreateFontW(-24, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Malgun Gothic");
     SendMessageW(g_edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    if (g_sendInput) SetForegroundWindow(g_main);
+    if (g_sendInput || g_front) requireFront();
     SetFocus(g_edit);
     pump(300);
     if (!activate()) return 2;
@@ -467,7 +485,7 @@ int main(int argc, char **argv) {
     int failed = 0;
     if (argc > 2 && std::string(argv[1]) == "--keys") {
         // Ad hoc: type the given keys and print the text.
-        if (g_sendInput) SetForegroundWindow(g_main);
+        if (g_sendInput || g_front) requireFront();
         SetFocus(g_edit);
         typeKeys(argv[2]);
         std::printf("text [%s]\n", utf8(text()).c_str());
@@ -476,7 +494,7 @@ int main(int argc, char **argv) {
     }
     for (const Scenario &s : kScenarios) {
         if (argc > 1 && std::string(argv[1]) != s.name) continue;
-        if (g_sendInput) SetForegroundWindow(g_main);
+        if (g_sendInput || g_front) requireFront();
         SetFocus(g_edit);
         SetWindowTextW(g_edit, L"");
         g_committed.clear();

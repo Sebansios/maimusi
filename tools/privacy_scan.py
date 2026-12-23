@@ -3,21 +3,49 @@
 
 Markers are gathered at run time and never printed or written anywhere:
 the home directory path, the login name, the global git user name/email,
-and anything in PRIVACY_MARKERS (";"-separated). Scanned: every file, the
-members of .zip/.pkg-like archives found, and, when PyInstaller is importable,
-the embedded archives of frozen executables.
+the lines of local/privacy_markers.txt (never committed), and anything in
+PRIVACY_MARKERS (";"-separated). Any path into a home directory counts too,
+whoever it belongs to, except those that ship inside third-party packages.
+Scanned: every file, the members of .zip/.pkg-like archives found, and, when
+PyInstaller is importable, the embedded archives of frozen executables.
 
 Usage: privacy_scan.py PATH...   (directories skip .git, target, build, .venv)
 """
 import os
+import re
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pkg_owner import table_of_contents  # noqa: E402
+
 
 # Account names that are common words; matching them would flag every file.
 GENERIC_NAMES = {"user", "users", "admin", "administrator", "owner", "guest", "default", "public", "home"}
+
+
+# A home directory path with the account name, in any spelling of the separators.
+HOME_PATH = re.compile(rb"[/\\](?:Users|home)[/\\]+([A-Za-z0-9][A-Za-z0-9._-]*)[/\\]")
+# Accounts in the documentation and build records of the bundled packages
+# (numpy, flexparser) and of the public CI machines, and example paths.
+FOREIGN_ACCOUNTS = {b"runneradmin", b"runner", b"guido", b"alex", b"grecco", b"public", b"Public"}
+# Split so that this file itself holds no such path.
+FOREIGN_PATHS = (
+    b"/home/" b"user/data/dir/",  # numpy documentation
+    b"\\Us" b"ers\\Administrator\\AppData\\Local\\Temp\\",  # python-build-standalone's build machine
+)
+LOCAL_MARKERS = Path(__file__).resolve().parents[1] / "local" / "privacy_markers.txt"
+
+
+def has_home_path(data):
+    def found(text):
+        return any(m.group(1) not in FOREIGN_ACCOUNTS and not text.startswith(FOREIGN_PATHS, m.start())
+                   for m in HOME_PATH.finditer(text))
+    # The second look is for UTF-16.
+    return found(data) or ((b"U\0s\0e\0r\0s\0" in data or b"h\0o\0m\0e\0" in data)
+                           and found(data.replace(b"\0", b"")))
 
 
 def markers():
@@ -39,15 +67,24 @@ def markers():
         if "@" in value:
             found.add(value.split("@")[0])
     found.update(os.environ.get("PRIVACY_MARKERS", "").split(";"))
+    if LOCAL_MARKERS.is_file():
+        found.update(line.strip() for line in LOCAL_MARKERS.read_text(encoding="utf-8").splitlines())
     # Short markers would match random bytes; keep meaningful ones only.
-    found = {m for m in found if len(m) >= 4}
+    found = {m for m in found if len(m.encode()) >= 4}
     variants = found | {m.lower() for m in found} | {m.upper() for m in found}
     # Windows binaries and resources store text as UTF-16.
     return sorted({m.encode() for m in variants} | {m.encode("utf-16-le") for m in variants})
 
 
 def scan_bytes(data, marks):
-    return any(m in data for m in marks)
+    if any(m in data for m in marks) or has_home_path(data):
+        return True
+    # An installer package lists the owner of every entry in a compressed table.
+    try:
+        found = table_of_contents(data)
+    except ValueError:
+        return True  # unreadable: do not call it clean
+    return found is not None and (any(m in found[2] for m in marks) or has_home_path(found[2]))
 
 
 def scan_frozen(path, marks):

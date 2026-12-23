@@ -80,7 +80,7 @@ build\windows\sandbox_pipe.exe build\windows\engine\dist\MaimusiEngine\MaimusiEn
 
 `windows/tests/sandbox_pipe.cpp`(빌드 명령은 파일 머리말)는 엔진 서버를 따로 띄우고 실제 AppContainer·LPAC(ALL APPLICATION PACKAGES 제외)·낮은 무결성 자식 프로세스에서 접속해 본다. AppContainer에서 띄어쓰기·후보·ping 응답과 `configure`·`learn` 거부, 엔진 파이프의 서버 인스턴스나 전역 파이프를 만들 수 없음, 설정 사본 읽기를 확인하고, 다른 계정(시스템 서비스) 소유 파이프와 낮은 무결성 프로세스가 만든 파이프를 입력기 클라이언트가 거부하는지 본다. 엔진 대신 `build\venv-engine\Scripts\python.exe engine\hangul_engine_main.py`로 소스의 서버를 시험할 수도 있다. `--launch <프로그램> [인수]`는 같은 AppContainer에서 프로그램을 실행한다(예: `tsf_harness.exe --rich`, 입력기 폴더에 `ALL APPLICATION PACKAGES` 읽기 권한 필요).
 
-`windows/tests/tsf_harness.cpp`는 설치된 입력기를 실제로 불러 입력해 보는 종단 시험이다(빌드 명령은 파일 머리말). 기본은 TSF 키 관리자를 통해 프로세스 안에서 키를 넣어 화면을 차지하지 않는다. `--sendinput`은 실제 키보드 경로(한/영 키 포함)를 쓰며 시험 창이 앞에 있어야 한다. `--rich`(TSF RichEdit), 기본(EDIT, IMM 연결), `--imm`(WM_IME_*를 직접 처리하는 창), `--ms`(Microsoft 한국어 IME 비교). 32비트 DLL은 x86으로 빌드한 같은 시험으로 확인한다.
+`windows/tests/tsf_harness.cpp`는 설치된 입력기를 실제로 불러 입력해 보는 종단 시험이다(빌드 명령은 파일 머리말). 기본은 TSF 키 관리자를 통해 프로세스 안에서 키를 넣어 화면을 차지하지 않는다. `--sendinput`은 실제 키보드 경로(한/영 키 포함)를 쓰며 시험 창이 앞에 있어야 한다. Windows 11 26H2는 한 번도 앞에 온 적이 없는 창에는 입력기를 켜지 않으므로(Microsoft IME도 같다) `--front`(창만 앞으로 가져옴)나 `--sendinput`을 쓴다. EDIT·IMM 창과 32비트는 `--sendinput`으로만 확인된다. `--rich`(TSF RichEdit), 기본(EDIT, IMM 연결), `--imm`(WM_IME_*를 직접 처리하는 창), `--ms`(Microsoft 한국어 IME 비교). 32비트 DLL은 x86으로 빌드한 같은 시험으로 확인한다.
 
 개발 중 다시 빌드한 DLL은 `tools\dev_install.ps1`이 매번 새 폴더에 복사해 등록한다(앱이 잡고 있는 DLL과 충돌하지 않도록). 처음 한 번은 `-Elevated`.
 
