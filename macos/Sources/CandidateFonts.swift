@@ -34,6 +34,8 @@ enum CandidateFonts {
     /// 받아 둔 전체 글꼴을 쓰고 있는 이름.
     private static var usingDownloaded: Set<String> = []
     private static var downloading: Set<String> = []
+    /// 받지 못한 글꼴은 이때까지 다시 받지 않는다(후보 창이 뜰 때마다 되풀이하지 않도록).
+    private static var retryAfter: [String: Date] = [:]
 
     /// 시험용: 설치된 글꼴을 무시하고 다른 폴더에 받는다(`--test-font-download`).
     static var testDownloadDir: URL?
@@ -112,9 +114,10 @@ enum CandidateFonts {
         return "\(Int((Double(bytes) / 1_000_000).rounded())) MB"
     }
 
-    /// 부분 글꼴에 없는 한자가 후보에 있으면 전체 글꼴을 받는다(설정에서 켰을 때, 한 번만).
+    /// 부분 글꼴에 없는 한자가 후보에 있으면 전체 글꼴을 받는다(설정에서 켰을 때). 받지 못하면 한 시간 뒤에 다시.
     static func ensureCoverage(for texts: [String], family: String?) {
         guard let family, installed[family] == nil, !usingDownloaded.contains(family), !downloading.contains(family),
+              Date() >= retryAfter[family] ?? .distantPast,
               testDownloadDir != nil || Settings.shared.bool("fontAutoDownload"),
               let entry = entries.first(where: { $0.family == family }),
               let font = font(family: family, size: 13)
@@ -139,9 +142,7 @@ enum CandidateFonts {
         NotificationCenter.default.post(name: didChange, object: nil)
         let destination = downloadDir.appendingPathComponent(entry.full.file)
         // 쿠키·캐시를 쓰지 않는 세션. 주소에 사용자 정보를 싣지 않는다.
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpAdditionalHeaders = ["User-Agent": "Maimusi", "Accept-Language": "ko"]
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: Updater.configuration(), delegate: SecureRedirects(), delegateQueue: nil)
         session.downloadTask(with: url) { temporary, response, error in
             var ok = false
             if let temporary, error == nil, (response as? HTTPURLResponse)?.statusCode == 200,
@@ -160,11 +161,21 @@ enum CandidateFonts {
                     usingDownloaded.insert(entry.family)
                     Log.lifecycle.notice("candidate font downloaded: \(entry.full.file, privacy: .public)")
                 } else {
+                    retryAfter[entry.family] = Date().addingTimeInterval(3600)
                     Log.lifecycle.error("candidate font download failed: \(entry.full.file, privacy: .public)")
                 }
                 NotificationCenter.default.post(name: didChange, object: nil)
             }
         }.resume()
+        session.finishTasksAndInvalidate()
+    }
+
+    /// 업데이트와 같은 규칙: https가 아닌 곳으로 넘기는 응답은 따르지 않는다.
+    private final class SecureRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(request.url.map { Updater.secure($0) } == true ? request : nil)
+        }
     }
 
     private static func verified(_ url: URL, _ full: Entry.Full) -> Bool {

@@ -18,7 +18,7 @@
 붙입니다. 늘리기는 다음 어절의 첫 글자를 가져오고, 남은 글자가 없으면 두 어절을 합칩니다.
 macOS 0.5.3부터 경계 조정은 이 두 키로만 한다. 다른 단축키와 겹칠 수 있는 합치기 전용 키를 두지 않고,
 후보 창의 「앞과 합치기」「뒤와 합치기」 단추도 없앴다. 코어의 `HC_KEY_MERGE_PREVIOUS`·`HC_KEY_MERGE_NEXT`는
-C ABI 호환과 Windows 후보 창 때문에 남겨 둔다.
+C ABI 호환 때문에 남겨 둔다.
 한 글자는 Unicode extended grapheme cluster입니다. 한글 분해 자모, 결합 악센트,
 피부색·ZWJ·국기 이모지를 내부에서 자르지 않습니다.
 
@@ -52,11 +52,11 @@ cargo test --offline --manifest-path core/Cargo.toml
 bash macos/test_segment_editing.sh
 ```
 
-Rust 테스트는 기존 39개와 새 20개, 총 59개를 포함합니다. 400개 Unicode 조합에서 40번씩 경계를
+Rust 시험은 400개 Unicode 조합에서 40번씩 경계를
 변경해 문자가 사라지거나 grapheme 내부가 분리되지 않는지 확인합니다. 후보 초기화,
 다중 공백 보존, 확정 경로별 자동 엔진 미호출, Esc 원문 복원도 검증합니다.
 
-독립 AppKit harness의 41개 검사는 실제 후보 패널 버튼을 클릭하고 NSTextView에서 선택 영역을 marked
+독립 AppKit harness의 44개 검사는 실제 후보 패널의 줄이기 항목을 마우스와 VoiceOver 누르기로 조작하고 NSTextView에서 선택 영역을 marked
 text로 바꾼 뒤 길이가 변하는 확정·취소를 실행해 문서 앞뒤가 보존되는지 확인합니다.
 Swift Character/UTF-16 기준 64개 조합을 C ABI 결과와 대조하고 키 이벤트 및 선택 범위
 실패 조건을 검사합니다. 패널과 선택 강조의 PNG는 `build/segment-editing/`에 생성합니다.

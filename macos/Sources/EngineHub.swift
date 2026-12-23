@@ -15,6 +15,9 @@ final class EngineHub {
     private var lastCandidates: UnsafeMutablePointer<CChar>?
     private var idleTimer: Timer?
     private let timeout: TimeInterval = 0.6
+    /// Remembered spacings as they appear at a word start. Kept ready because the
+    /// candidate window asks on every key of a conversion.
+    private var rememberedSpacings: [String] = []
     /// How long Space may wait for Kiwi to load when there is no light model.
     private let startupWait: TimeInterval = 5
 
@@ -24,15 +27,26 @@ final class EngineHub {
         let model = Bundle.main.url(forResource: "spacing", withExtension: "hspm")
         spacer = model.flatMap { url in url.path.withCString { hc_spacer_load($0) } }
         helper = EngineHelper(bundle: Bundle.main)
-        helper?.configure(Settings.shared.engineOptions)
+        reloadSettings()
         NotificationCenter.default.addObserver(forName: Settings.didChange, object: nil, queue: .main) { [weak self] _ in
             self?.settingsChanged()
         }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.unloadIfIdle() }
     }
 
-    private func settingsChanged() {
+    private func reloadSettings() {
         helper?.configure(Settings.shared.engineOptions)
+        rememberedSpacings = Settings.shared.learnedBoundaries.compactMap { $0["spaced"].map { " " + $0 } }
+    }
+
+    /// 기억한 띄어쓰기가 이 글에 쓰였는지.
+    func usesRemembered(_ text: String) -> Bool {
+        let padded = " " + text
+        return rememberedSpacings.contains(where: padded.contains)
+    }
+
+    private func settingsChanged() {
+        reloadSettings()
         if Settings.shared.engine == .kiwi {
             helper?.start()
         } else {
@@ -40,7 +54,8 @@ final class EngineHub {
         }
     }
 
-    /// Called when an input session becomes active.
+    /// Called when an input session becomes active and when a composition begins
+    /// (the helper may have been unloaded while the same app stayed in front).
     func warmUp() {
         if Settings.shared.engine == .kiwi {
             helper?.start()

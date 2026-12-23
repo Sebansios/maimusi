@@ -99,8 +99,10 @@ private:
 
     bool active() const { return composition_ != nullptr || converting_ || floating_; }
     void applySettingsIfChanged();
-    // Runs `body` in a read-write edit session (synchronous when possible).
-    HRESULT editSession(ITfContext *context, std::function<HRESULT(TfEditCookie)> body, bool sync);
+    // Runs `body` in a read-write edit session. With `sync`, a refused lock fails
+    // unless `deferrable`: then `body` runs when the application allows it, so it
+    // must own everything it uses.
+    HRESULT editSession(ITfContext *context, std::function<HRESULT(TfEditCookie)> body, bool sync, bool deferrable = false);
     void apply(ITfContext *context, const hc_output &out, bool sync = true);
     HRESULT applyIn(TfEditCookie ec, ITfContext *context, const std::wstring &commit, const std::wstring &preedit,
                     int highlightStart, int highlightLen, bool converting);
@@ -108,7 +110,8 @@ private:
     // Applications reached through the IMM32 bridge: the phrase is shown in the floating window.
     bool needsFloating(ITfContext *context);
     void positionCandidates(TfEditCookie ec, ITfContext *context, ITfRange *range);
-    void updateCandidates(const hc_output &out);
+    // `preedit`: the text of `out.preedit`, which may be gone after an edit session.
+    void updateCandidates(const hc_output &out, const std::string &preedit);
     void commitAll(ITfContext *context, bool sync);
     bool editSelection(ITfContext *context);
     void takeLearning();
@@ -142,6 +145,8 @@ private:
     // (applications without inline Korean composition, see applyIn).
     bool floating_ = false;
     bool noLearning_ = false;
+    unsigned terminations_ = 0;  // compositions not ended by applyIn (the application, Deactivate)
+    std::wstring pending_;       // committed by the core, edit session not run yet
     bool hangul_ = true;
     bool settingMode_ = false;
     // Keys eaten on key down, so their key up is eaten too.

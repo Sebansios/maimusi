@@ -19,6 +19,20 @@ def test_registered_word_is_never_split(spacer):
     assert spacer.space(source, words).startswith("찰떡엔진은 ")
 
 
+def test_unusable_wordbook_items_do_not_disable_the_other_settings():
+    prefs = SpacingPreferences.from_host({
+        "compound": "join",
+        "words": ["C++", "찰떡엔진", "학교\u00a0앞", "ㅋㅋ", "學校", "가" * 41, 3],
+        "learned": [{"compact": "먹어버렸다", "spaced": "먹어 버렸다"}, {"compact": "R&D", "spaced": "R&D"},
+                    {"compact": "가나", "spaced": " 가나"}, {"compact": "가나"}, None]})
+    assert prefs.compound == "join"
+    assert prefs.words == ["찰떡엔진"]
+    assert prefs.learned == [{"compact": "먹어버렸다", "spaced": "먹어 버렸다"}]
+    assert len(SpacingPreferences.from_host({"words": [f"단어{i}" for i in range(6000)]}).words) == 5000
+    with pytest.raises(ValueError):
+        SpacingPreferences.from_host({"compound": "nonsense"})
+
+
 def test_word_applies_only_at_word_start_with_particles():
     prefs = SpacingPreferences(words=["사과"])
     assert apply_user("회사 과장이 왔다", prefs) == "회사 과장이 왔다"
@@ -61,3 +75,19 @@ def test_preferences_reject_bad_entries():
         SpacingPreferences(words=["띄어 쓴 말"]).validate()
     with pytest.raises(ValueError):
         SpacingPreferences(learned=[{"compact": "가나", "spaced": "가 다"}]).validate()
+
+
+def test_full_dictionary_does_not_slow_down_every_space():
+    """단어장이 상한까지 차도 글에 없는 항목에는 정규식을 만들지 않는다."""
+    from hangul_ime import user_spacing
+    words = [f"없는낱말{i}" for i in range(5000)] + ["찰떡엔진"]
+    learned = [{"compact": f"모르는말{i}", "spaced": f"모르는 말{i}"} for i in range(2000)]
+    compiled = []
+    original = user_spacing._pattern
+    user_spacing._pattern = lambda compact: compiled.append(compact) or original(compact)
+    try:
+        prefs = SpacingPreferences(words=words, learned=learned)
+        assert apply_user("찰떡 엔진은 빠르다", prefs) == "찰떡엔진은 빠르다"
+    finally:
+        user_spacing._pattern = original
+    assert compiled == ["찰떡엔진"]

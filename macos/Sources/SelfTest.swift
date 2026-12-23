@@ -101,7 +101,7 @@ enum SelfTest {
                 let ks = Settings.shared.string("hanjaForms") == "ks"
                 let strong = hub.candidates("강하다")
                 check("hanja forms (\(ks ? "ks" : "education")) for 강하다",
-                      strong.first?.0 == annotated("강", ks ? "强" : "強", "하다") && strong.contains { $0.0 == annotated("강", ks ? "強" : "强", "하다") },
+                      strong.first?.0 == annotated("강", ks ? "强" : "強", "하다") && !strong.contains { $0.0 == annotated("강", ks ? "強" : "强", "하다") },
                       strong.prefix(3).map { "\($0.0)[\($0.1)]" }.joined(separator: " "))
             }
             helper.stop()

@@ -53,11 +53,13 @@ for arch in $ARCHS; do
     echo "== core ($arch)"
     cargo build --quiet --release --offline --lib --manifest-path "$ROOT/core/Cargo.toml" --target $rtarget
     echo "== input method ($arch)"
+    # The archive by name: with -lhangul_core the linker prefers the dylib that the
+    # crate also builds (for Linux), and the app would look for it on this Mac's disk.
     xcrun swiftc -O -wmo -swift-version 5 -target $arch-apple-macos$MIN_MACOS \
         -import-objc-header "$ROOT/core/include/hangul_core.h" \
         -file-prefix-map "$ROOT=." -file-prefix-map "$HOME=~" \
         "$ROOT"/macos/Sources/*.swift \
-        -L "$ROOT/core/target/$rtarget/release" -lhangul_core \
+        "$ROOT/core/target/$rtarget/release/libhangul_core.a" \
         -framework Cocoa -framework InputMethodKit -framework SwiftUI \
         -Xlinker -dead_strip \
         -o "$OUT/obj/HangulSpacing-$arch"
@@ -68,6 +70,9 @@ echo "== bundle"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create "${binaries[@]}" -output "$APP/Contents/MacOS/HangulSpacing"
 strip -x "$APP/Contents/MacOS/HangulSpacing"
+if otool -L "$APP/Contents/MacOS/HangulSpacing" | grep $'^\t' | grep -v $'^\t/System/Library/\|^\t/usr/lib/'; then
+    echo "the input method depends on a library that other Macs do not have" >&2; exit 1
+fi
 
 subst() {
     sed -e "s|@BUNDLE_ID@|$BUNDLE_ID|g" -e "s|@VERSION@|$VERSION|g" \

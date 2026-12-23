@@ -19,6 +19,8 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
+import re
 import shlex
 import subprocess
 import sys
@@ -31,6 +33,7 @@ import update_manifest as um  # noqa: E402
 
 ROOT = um.ROOT
 PUBLIC = "https://dl.sebansios.com/maimusi/"
+BUILT_APP = ROOT / "build/macos.noindex/HangulSpacing.app/Contents"
 BUCKET_PREFIX = "maimusi/maimusi/"
 HEADERS = {"User-Agent": "Maimusi-release", "Cache-Control": "no-cache"}
 
@@ -72,25 +75,39 @@ def main(argv=None) -> int:
     p.add_argument("--keys", default=str(ROOT / "packaging/update-keys.json"), help="시험용")
     p.add_argument("--out-dir", default=str(ROOT / "build/dist/update"), help="시험용")
     p.add_argument("--minimum-os", default="13.0", help="macOS만. 빈 문자열이면 생략")
+    p.add_argument("--arch", action="append")
+    p.add_argument("--distribution-id", choices=("debian", "ubuntu", "fedora"))
+    p.add_argument("--distribution-version")
+    p.add_argument("--python-abi")
     p.add_argument("--allow-same-build", action="store_true")
     p.add_argument("--publish", action="store_true", help="R2에 올리고 공개 주소에서 확인")
     p.add_argument("--wrangler", default=os.environ.get("WRANGLER", "npx wrangler"))
     args = p.parse_args(argv)
     if not args.key:
         p.error("--key 또는 MAIMUSI_UPDATE_KEY로 서명 개인키를 지정하세요")
+    if args.platform.startswith("linux-") and not re.fullmatch(r"[1-9][0-9]?\.[0-9]{1,2}", args.python_abi or ""):
+        p.error("Linux 업데이트에는 --python-abi MAJOR.MINOR가 필요합니다")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)  # 멈춤 메시지(stderr)와 순서가 맞게
 
     subprocess.run([sys.executable, str(ROOT / "tools/versions.py"), "check"], check=True)
     file = Path(args.file)
     keys = um.load_keys(Path(args.keys))
-    name = f"{args.platform}.json"
+    try:
+        name = um.manifest_path(args.platform,
+                                {"id": args.distribution_id, "version": args.distribution_version}, args.arch)
+    except ValueError as exc:
+        p.error(str(exc))
     manifest_url = PUBLIC + "update/" + name
+    package_url = PUBLIC + file.name
+    if args.platform.startswith("linux-"):
+        # Identical package basenames can contain different Python/ELF ABIs.
+        package_url = PUBLIC + name.removesuffix(".json") + "/" + file.name
 
     # 1. 설치 파일이 먼저 공개돼 있어야 한다.
     local = (file.stat().st_size, um.sha256_file(file))
-    print(f"설치 파일 공개 주소 확인: {PUBLIC + file.name}")
-    remote = remote_sha256(PUBLIC + file.name)
+    print(f"설치 파일 공개 주소 확인: {package_url}")
+    remote = remote_sha256(package_url)
     if remote is None:
         print("멈춤: 설치 파일이 아직 공개 주소에 없다. 먼저 올리고 해시를 대조한다.", file=sys.stderr)
         return 1
@@ -118,19 +135,30 @@ def main(argv=None) -> int:
     # 3. 서명과 검증.
     out = Path(args.out_dir) / name
     sign = ["sign", "--platform", args.platform, "--file", str(file), "--key", args.key, "--keys", args.keys,
-            "--out", str(out)]
+            "--out", str(out), "--url", package_url]
     if args.notes:
         sign += ["--notes", args.notes]
     if args.platform == "macos" and args.minimum_os:
         sign += ["--minimum-os", args.minimum_os]
+    for arch in args.arch or []:
+        sign += ["--arch", arch]
+    if args.platform.startswith("linux-"):
+        sign += ["--distribution-id", args.distribution_id, "--distribution-version", args.distribution_version]
+        sign += ["--python-abi", args.python_abi]
     um.main(sign)
     info = um.verify_manifest(out.read_bytes(), keys, args.platform)
-    if info["file"]["sha256"] != local[1] or info["file"]["url"] != PUBLIC + file.name:
+    if info["file"]["sha256"] != local[1] or info["file"]["url"] != package_url:
         print("멈춤: 서명한 정보가 설치 파일과 맞지 않는다.", file=sys.stderr)
         return 1
-    app = ROOT / "build/macos.noindex/HangulSpacing.app/Contents/MacOS/HangulSpacing"
-    if args.platform == "macos" and app.exists():
-        subprocess.run([str(app), "--verify-update", str(out), args.keys], check=True)
+    if args.platform == "macos" and BUILT_APP.exists():
+        # 이 옵션을 모르는 옛 빌드는 입력기로 떠서 끝나지 않는다. 같은 빌드인지 먼저 본다.
+        with (BUILT_APP / "Info.plist").open("rb") as f:
+            built = plistlib.load(f).get("CFBundleVersion")
+        if built != str(build):
+            print(f"멈춤: build/의 앱이 빌드 {built}이다. 빌드 {build}로 다시 만든 뒤 올린다.", file=sys.stderr)
+            return 1
+        subprocess.run([str(BUILT_APP / "MacOS/HangulSpacing"), "--verify-update", str(out), args.keys],
+                       check=True, timeout=60)
     print(f"서명함: {out} ({info['product']} {info['label']} build {info['build']}, 설명 {len(info['notes'])}줄)")
 
     # 4. 올리기와 공개 주소 대조.

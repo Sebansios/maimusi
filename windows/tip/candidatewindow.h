@@ -27,6 +27,9 @@ public:
     void setAnchor(const RECT &rc) { anchor_ = rc; }
     void show(const cand::Theme &theme, const cand::Content &content);
     void hide();
+    // The application lost and regained the keyboard: put the same panel back.
+    void suspend();
+    void resume();
 
     static void unregisterClass();
 
@@ -43,6 +46,7 @@ private:
     RECT anchor_{};
     int dpi_ = 96;
     cand::View view_;
+    bool suspended_ = false;
     int hover_ = -1;  // index into view_.hits()
     POINT origin_{};  // window position and size in pixels
     SIZE pixels_{};

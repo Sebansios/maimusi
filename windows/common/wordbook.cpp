@@ -252,8 +252,11 @@ bool decode(const std::string &text, State &state, std::string *device) {
         if (!b["compact"].isString() || !b["spaced"].isString()) continue;
         const std::string &compact = b["compact"].asString(), &spaced = b["spaced"].asString();
         if (!validBoundary(compact, spaced)) continue;
-        state.boundaries[compact] = {spaced, parseIsoTime(b["at"].isString() ? b["at"].asString() : ""),
-                                     b["removed"].asBool()};
+        // A removal has no spacing, like the ones recorded on this device:
+        // otherwise equal states compare as different and sync runs again.
+        bool removed = b["removed"].asBool();
+        state.boundaries[compact] = {removed ? std::string() : spaced,
+                                     parseIsoTime(b["at"].isString() ? b["at"].asString() : ""), removed};
     }
     if (device) *device = file["device"].isString() ? file["device"].asString() : std::string();
     return true;
@@ -261,17 +264,22 @@ bool decode(const std::string &text, State &state, std::string *device) {
 
 bool exportTo(const std::wstring &file) {
     Settings s;
-    s.load();
-    return writeFileAtomic(file, encode(localState(s), "", false));
+    return s.load() && writeFileAtomic(file, encode(localState(s), "", false));
 }
 
-bool importFrom(const std::wstring &file, int &words, int &boundaries) {
+bool importFrom(const std::wstring &file, int &words, int &boundaries, std::string *error) {
     words = boundaries = 0;
     std::string text;
     State incoming;
-    if (!readFile(file, text) || !decode(text, incoming)) return false;
+    auto fail = [&](const char *why) {
+        words = boundaries = 0;
+        if (error) *error = why;
+        return false;
+    };
+    if (!readFile(file, text) || !decode(text, incoming)) return fail("매무시 단어장 파일이 아닙니다.");
     Settings s;
-    s.update([&](Settings &edit) {
+    bool fits = true;
+    bool saved = s.update([&](Settings &edit) {
         State state = localState(edit);
         double now = nowSeconds();
         for (const auto &[k, v] : incoming.words) {
@@ -290,8 +298,12 @@ bool importFrom(const std::wstring &file, int &words, int &boundaries) {
                 ++boundaries;
             }
         }
-        apply(state, edit);
+        // An import must not push out the words that were already here.
+        fits = byChange(state.words).size() <= Settings::kMaxWords && byChange(state.boundaries).size() <= Settings::kMaxLearned;
+        if (fits) apply(state, edit);
     });
+    if (!fits) return fail("단어 5000개, 띄어쓰기 2000개를 넘어 가져오지 않았습니다.");
+    if (!saved) return fail("설정을 저장하지 못했습니다.");
     return true;
 }
 
@@ -354,7 +366,7 @@ bool syncNow(std::string *error) {
         // What changed here while syncing is kept as well; then once more so
         // this device's file has it too.
         bool changed = false;
-        s.update([&](Settings &edit) {
+        bool saved = s.update([&](Settings &edit) {
             State current = localState(edit);
             State final = merge(merged, current);
             changed = final != merged;
@@ -362,7 +374,8 @@ bool syncNow(std::string *error) {
             edit.set("syncLast", nowSeconds());
             edit.set("syncError", "");
         });
-        if (!changed) break;
+        if (!saved) failure = "설정을 저장하지 못했습니다";
+        if (!saved || !changed) break;
     }
     if (!failure.empty()) s.update([&](Settings &edit) { edit.set("syncError", failure); });
     ReleaseMutex(mutex);
@@ -442,9 +455,70 @@ int selfTest(const std::wstring &folder) {
                                      stamps["b:먹어버렸다"].removed && stamps["w:새단어"].removed && s.lastLearnedLabel().empty(),
           "removed and stamped");
     State local = localState(s);
+    check("removal survives a file round trip",
+          [&] {
+              State again;
+              return decode(encode(local, "", true), again) && again.boundaries["먹어버렸다"].removed &&
+                     again.boundaries["먹어버렸다"].spaced == local.boundaries["먹어버렸다"].spaced;
+          }(),
+          "otherwise every sync runs twice");
     check("removed entries kept for sync", local.words["새단어"].removed && local.boundaries["먹어버렸다"].removed,
           "so other devices do not bring them back");
     s.update([](Settings &e) { e.removeWord("지울단어"); });
+
+    check("words the engine can use", Settings::usableWord("찰떡엔진") && Settings::usableWord("K-팝") && !Settings::usableWord("C++") &&
+                                          !Settings::usableWord("學校") && !Settings::usableWord("ㅋㅋ") &&
+                                          !Settings::usableWord("가") && !Settings::usableWord("-학교"),
+          "same rule as the engine");
+    // A settings file that cannot be read is never replaced by a nearly empty one.
+    s.update([](Settings &e) { e.addWords({"지킬단어"}); });
+    std::string good, bytes;
+    readFile(settingsFile, good);
+    writeFileAtomic(settingsFile, "\xEF\xBB\xBF" + good);
+    Settings bom;
+    check("settings with a byte order mark", bom.load() && bom.userWords() == std::vector<std::string>{"지킬단어"}, "read as usual");
+    HANDLE locked = CreateFileW(settingsFile.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    bool refused = !s.update([](Settings &e) { e.set("convertOnSpace", false); });
+    if (locked != INVALID_HANDLE_VALUE) CloseHandle(locked);
+    check("locked settings are not overwritten",
+          refused && s.load() && s.userWords() == std::vector<std::string>{"지킬단어"} && s.getBool("convertOnSpace"), "update refused");
+    std::string broken = good.substr(0, good.size() / 2);
+    writeFileAtomic(settingsFile, broken);
+    check("broken settings are reported", !Settings().load(), "nothing replaced by reading");
+    bool started = s.update([](Settings &e) { e.set("convertOnSpace", false); });
+    WIN32_FIND_DATAW bad_file;
+    HANDLE aside = FindFirstFileW((settingsFile + L".*.bad").c_str(), &bad_file);
+    bool kept = false;
+    if (aside != INVALID_HANDLE_VALUE) {
+        FindClose(aside);
+        std::wstring name = settingsFile.substr(0, settingsFile.find_last_of(L'\\') + 1) + bad_file.cFileName;
+        kept = readFile(name, bytes) && bytes == broken;
+        DeleteFileW(name.c_str());
+    }
+    check("broken settings are set aside", started && kept, "the old file is kept as .bad");
+
+    // A file over the limits is refused as a whole.
+    std::string words = "{\"format\":\"maimusi-wordbook\",\"version\":1,\"boundaries\":[],\"words\":[";
+    for (size_t i = 0; i < Settings::kMaxWords; ++i) words += (i ? ",{\"word\":\"단어" : "{\"word\":\"단어") + std::to_string(i) + "\"}";
+    std::wstring large = settingsFile + L".import";
+    writeFileAtomic(large, words + "]}");
+    s.update([](Settings &e) { e.addWords({"지킬단어"}); });
+    int newWords = 0, newBoundaries = 0;
+    std::string why;
+    bool imported = importFrom(large, newWords, newBoundaries, &why);
+    s.load();
+    check("import over the limit is refused", !imported && s.userWords() == std::vector<std::string>{"지킬단어"}, why);
+    DeleteFileW(large.c_str());
+    // Parsing stays linear with a full wordbook and its removal records.
+    Json stampsJson = Json::object();
+    for (int i = 0; i < 15000; ++i) stampsJson.add("w:단어" + std::to_string(i), Json(1.0));
+    std::string many = stampsJson.dump();
+    ULONGLONG t0 = GetTickCount64();
+    Json parsedMany;
+    bool parsedOk = Json::parse(many, parsedMany) && parsedMany.members().size() == 15000;
+    ULONGLONG took = GetTickCount64() - t0;
+    check("large settings parse quickly", parsedOk && took < 150, std::to_string(took) + " ms for 15,000 entries");
+    s.update([](Settings &e) { e.removeWord("지킬단어"); });
 
     if (!folder.empty()) {
         // Like the macOS --test-wordbook-sync: the other device removed

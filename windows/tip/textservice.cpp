@@ -5,6 +5,7 @@
 #include <inputscope.h>
 #include <shellapi.h>
 
+#include <memory>
 #include <new>
 #include <vector>
 
@@ -84,6 +85,12 @@ template <class T> void release(T *&p) {
         p->Release();
         p = nullptr;
     }
+}
+
+// A reference that lives as long as the function object holding it.
+template <class T> std::shared_ptr<T> hold(T *p) {
+    p->AddRef();
+    return std::shared_ptr<T>(p, [](T *q) { q->Release(); });
 }
 
 bool down(int vk) { return (GetKeyState(vk) & 0x8000) != 0; }
@@ -217,6 +224,11 @@ STDMETHODIMP TextService::Deactivate() {
         source->Release();
     }
     threadMgrCookie_ = threadFocusCookie_ = TF_INVALID_COOKIE;
+    // The phrase stays in the document as it was shown; a commit still waiting must not repeat it.
+    if (composition_) {
+        ++terminations_;
+        pending_.clear();
+    }
     release(composition_);
     release(compositionContext_);
     converting_ = floating_ = false;
@@ -342,7 +354,11 @@ void TextService::setMode(bool hangul, bool publishGlobal) {
     Log::write("mode %s", hangul ? "hangul" : "english");
 }
 
-void TextService::toggleMode() { setMode(!hangul_, true); }
+void TextService::toggleMode() {
+    // From the indicator or its menu a phrase may still be open.
+    if (active() && compositionContext_) commitAll(compositionContext_, false);
+    setMode(!hangul_, true);
+}
 
 STDMETHODIMP TextService::OnChange(REFGUID guid) {
     if (settingMode_ || !threadMgr_) return S_OK;
@@ -387,11 +403,12 @@ STDMETHODIMP TextService::OnSetThreadFocus() {
     if (!threadMgr_) return S_OK;
     DWORD global = compartmentValue(GUID_MaimusiGlobalHangul, true);
     if (global && (global == kGlobalHangul) != hangul_) setMode(global == kGlobalHangul, false);
+    if (candidates_ && (floating_ || converting_)) candidates_->resume();
     return S_OK;
 }
 
 STDMETHODIMP TextService::OnKillThreadFocus() {
-    if (candidates_) candidates_->hide();
+    if (candidates_) candidates_->suspend();
     return S_OK;
 }
 
@@ -411,7 +428,8 @@ TextService::Mapped TextService::mapKey(WPARAM vk, LPARAM lParam) const {
     bool shift = down(VK_SHIFT), ctrl = down(VK_CONTROL), alt = down(VK_MENU);
     bool win = down(VK_LWIN) || down(VK_RWIN);
     m.kind = Key::Char;
-    if (ctrl && shift && !alt && !win && vk == 'R') {
+    // While composing this is an ordinary shortcut: commit, then pass it on.
+    if (ctrl && shift && !alt && !win && vk == 'R' && !active()) {
         m.kind = Key::EditSelection;
         return m;
     }
@@ -507,17 +525,22 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wParam, LPAR
 STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wParam, LPARAM lParam, BOOL *eaten) {
     applySettingsIfChanged();
     *eaten = FALSE;
-    if (!session_ || !wouldEat(context, wParam, lParam)) return S_OK;
+    if (!session_ || !wouldEat(context, wParam, lParam)) {
+        // The matching key-up of an earlier press may have gone to another window.
+        if (wParam < 256) eatenDown_[wParam] = false;
+        return S_OK;
+    }
     Mapped m = mapKey(wParam, lParam);
     Log::write("key down vk %#x", m.coreKey == HC_KEY_CHAR ? 0u : (unsigned)wParam);
     EngineHub &hub = EngineHub::shared();
     hc_output out{};
     switch (m.kind) {
     case Key::Toggle:
+        *eaten = TRUE;
+        if (lParam & (1 << 30)) break;  // held down
         Log::write("key down VK_HANGUL");
         if (active()) commitAll(context, true);
         toggleMode();
-        *eaten = TRUE;
         break;
     case Key::Hanja:
         hc_session_key(session_, converting_ ? HC_KEY_DOWN : HC_KEY_SPACE, 0, hub.backend(), &out);
@@ -560,14 +583,16 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *context, WPARAM wParam, LPARAM lPa
 
 // MARK: Document edits
 
-HRESULT TextService::editSession(ITfContext *context, std::function<HRESULT(TfEditCookie)> body, bool sync) {
+HRESULT TextService::editSession(ITfContext *context, std::function<HRESULT(TfEditCookie)> body, bool sync,
+                                 bool deferrable) {
     if (!context) return E_INVALIDARG;
     auto *session = new (std::nothrow) EditSession(std::move(body));
     if (!session) return E_OUTOFMEMORY;
     HRESULT result = E_FAIL;
     HRESULT hr = context->RequestEditSession(clientId_, session,
                                              (sync ? TF_ES_SYNC : TF_ES_ASYNCDONTCARE) | TF_ES_READWRITE, &result);
-    if (sync && hr == TF_E_SYNCHRONOUS) {
+    // A refused synchronous lock is reported in `result`; the call itself succeeds.
+    if (sync && deferrable && (hr == TF_E_SYNCHRONOUS || (SUCCEEDED(hr) && result == TF_E_SYNCHRONOUS))) {
         hr = context->RequestEditSession(clientId_, session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
     }
     session->Release();
@@ -576,21 +601,34 @@ HRESULT TextService::editSession(ITfContext *context, std::function<HRESULT(TfEd
 
 void TextService::apply(ITfContext *context, const hc_output &out, bool sync) {
     std::wstring commit = widen(out.commit);
-    std::wstring preedit = widen(out.preedit);
+    std::string preeditText = out.preedit ? out.preedit : "";
+    std::wstring preedit = widen(preeditText.c_str());
     bool converting = out.highlight_start >= 0;
     int hs = out.highlight_start, hl = out.highlight_len;
+    unsigned terminations = terminations_;
     if (!context) context = compositionContext_;
     if (context && (!commit.empty() || !preedit.empty() || composition_)) {
-        ITfContext *ctx = context;
-        ctx->AddRef();
-        editSession(ctx, [this, ctx, commit, preedit, hs, hl, converting](TfEditCookie ec) {
-            HRESULT hr = applyIn(ec, ctx, commit, preedit, hs, hl, converting);
-            ctx->Release();
-            return hr;
-        }, sync);
+        // The application may run this later, even after Deactivate.
+        auto self = hold(static_cast<ITfTextInputProcessorEx *>(this));
+        auto ctx = hold(context);
+        auto ran = std::make_shared<bool>(false);
+        pending_ += commit;
+        HRESULT hr = editSession(context, [this, self, ctx, ran, commit, preedit, hs, hl, converting, terminations](TfEditCookie ec) -> HRESULT {
+            *ran = true;
+            // The composition was ended from outside before this ran: everything
+            // is in the document already, and writing it here would double it.
+            if (terminations != terminations_) return S_OK;
+            pending_.erase(0, commit.size());
+            return applyIn(ec, ctx.get(), commit, preedit, hs, hl, converting);
+        }, sync, true);
+        // Refused outright: nothing will write this text later.
+        if (!*ran && hr != TF_S_ASYNC && terminations == terminations_) pending_.resize(pending_.size() - commit.size());
     }
+    // The application ended the composition during the session: the core has
+    // committed, and `out` describes a phrase that no longer exists.
+    if (terminations != terminations_) return;
     converting_ = converting;
-    updateCandidates(out);
+    updateCandidates(out, preeditText);
 }
 
 void TextService::setAttribute(TfEditCookie ec, ITfContext *context, ITfRange *range, TfGuidAtom atom) {
@@ -827,7 +865,7 @@ void TextService::positionCandidates(TfEditCookie ec, ITfContext *context, ITfRa
     view->Release();
 }
 
-void TextService::updateCandidates(const hc_output &out) {
+void TextService::updateCandidates(const hc_output &out, const std::string &preedit) {
     if (!candidates_) return;
     bool converting = out.highlight_start >= 0;
     if (!converting && !floating_) {
@@ -839,14 +877,14 @@ void TextService::updateCandidates(const hc_output &out) {
         content.items.push_back(widen(hc_session_candidate(session_, i)));
         content.notes.push_back(widen(hc_session_candidate_note(session_, i)));
     }
-    if (floating_) content.preedit = widen(out.preedit);
+    if (floating_) content.preedit = widen(preedit.c_str());
     content.hs = out.highlight_start;
     content.hl = out.highlight_len;
     content.converting = converting;
     content.selected = out.candidate_index;
     content.actions = hc_session_segment_actions(session_);
     // A remembered spacing shaped this phrase: say so (it can be forgotten from the menu).
-    content.remembered = converting && EngineHub::shared().usesLearned(out.preedit ? out.preedit : "");
+    content.remembered = converting && EngineHub::shared().usesLearned(preedit);
     candidates_->show(EngineHub::shared().candidateTheme(), content);
 }
 
@@ -860,8 +898,9 @@ void TextService::commitAll(ITfContext *context, bool sync) {
 
 void TextService::readInputScope(TfEditCookie ec, ITfContext *context, ITfRange *range) {
     noLearning_ = false;
-    ITfProperty *prop = nullptr;
-    if (!context || !range || FAILED(context->GetProperty(kPropInputScope, &prop)) || !prop) return;
+    // The scope is the application's property: GetProperty would return an empty one of our own.
+    ITfReadOnlyProperty *prop = nullptr;
+    if (!context || !range || context->GetAppProperty(kPropInputScope, &prop) != S_OK || !prop) return;
     VARIANT v;
     VariantInit(&v);
     if (SUCCEEDED(prop->GetValue(ec, range, &v)) && v.vt == VT_UNKNOWN && v.punkVal) {
@@ -896,6 +935,7 @@ void TextService::takeLearning() {
 bool TextService::editSelection(ITfContext *context) {
     if (!context || active()) return false;
     bool started = false;
+    std::string preedit;
     hc_output out{};
     ITfContext *ctx = context;
     editSession(ctx, [&](TfEditCookie ec) -> HRESULT {
@@ -932,12 +972,14 @@ bool TextService::editSelection(ITfContext *context) {
             hc_session_reset(session_, &reset);
             return E_FAIL;
         }
-        return applyIn(ec, ctx, L"", widen(out.preedit), out.highlight_start, out.highlight_len,
+        preedit = out.preedit ? out.preedit : "";
+        return applyIn(ec, ctx, L"", widen(preedit.c_str()), out.highlight_start, out.highlight_len,
                        out.highlight_start >= 0);
     }, true);
     if (!started) return false;
+    if (!composition_) return true;  // ended by the application meanwhile
     converting_ = out.highlight_start >= 0;
-    updateCandidates(out);
+    updateCandidates(out, preedit);
     return true;
 }
 
@@ -958,9 +1000,12 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ec, ITfCompositio
         }
     }
     if (composition != composition_ || !session_) return S_OK;
+    ++terminations_;
     hc_output out{};
     hc_session_commit(session_, EngineHub::shared().backend(), &out);
-    std::wstring commit = widen(out.commit);
+    // Text committed earlier whose edit session has not run yet comes first.
+    std::wstring commit = pending_ + widen(out.commit);
+    pending_.clear();
     ITfRange *range = nullptr;
     if (SUCCEEDED(composition_->GetRange(&range))) {
         if (compositionContext_) {

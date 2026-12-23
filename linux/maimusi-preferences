@@ -1,0 +1,3 @@
+#!/usr/bin/python3
+from preferences import main
+raise SystemExit(main())

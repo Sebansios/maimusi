@@ -83,6 +83,22 @@ std::wstring EngineHub::locate(const std::wstring &relative) {
     return {};
 }
 
+// The engine is shared by all applications, so the installed version's copy goes
+// first: one still running the previous DLL after an update must not start the
+// previous engine for everyone. A development build keeps to its own folder.
+std::wstring EngineHub::locateEngine() {
+    const wchar_t *relative = L"engine\\MaimusiEngine.exe";
+    auto root = [](std::wstring dir) {
+        dir.pop_back();
+        return dir.substr(0, dir.find_last_of(L'\\') + 1);
+    };
+    std::wstring current = registeredDir();
+    if (current.size() > 1 && installDir_.size() > 1 && _wcsicmp(root(current).c_str(), root(installDir_).c_str()) == 0 &&
+        fileExists(current + relative))
+        return current + relative;
+    return locate(relative);
+}
+
 EngineHub::EngineHub() {
     wchar_t module[MAX_PATH];
     DWORD n = GetModuleFileNameW(g_hInst, module, MAX_PATH);
@@ -90,7 +106,7 @@ EngineHub::EngineHub() {
     // <version>\x64\MaimusiTIP.dll -> <version>\ ;
     std::wstring dir = dll.substr(0, dll.find_last_of(L'\\'));
     installDir_ = dir.substr(0, dir.find_last_of(L'\\') + 1);
-    engineExe_ = locate(L"engine\\MaimusiEngine.exe");
+    engineExe_ = locateEngine();
     modelPath_ = locate(L"spacing.hspm");
     // AppContainer processes run as the same user, so they find the same pipe.
     std::wstring sid = currentUserSid();
@@ -115,8 +131,8 @@ void EngineHub::refreshSettings() {
         stamp_ = stamp;
         if (sandboxed_) {
             settings_.loadShared();
-        } else {
-            settings_.load();
+        } else if (!settings_.load()) {
+            stamp_ = 0;  // keep the last good settings and read again at the next check
         }
         // Wordbook bookkeeping and sync results change the file often without
         // changing what the input method or the engine does.
@@ -171,7 +187,8 @@ bool EngineHub::lightAvailable() {
 }
 
 bool EngineHub::connectLocked() {
-    if (pipe_.isOpen()) return true;
+    if (pipe_.alive()) return true;
+    pipe_.close();
     // A sandboxed application may not see the engine's folder, but can still
     // use an engine another application started.
     if ((engineExe_.empty() && !sandboxed_) || !pipe_.open(pipeName_)) return false;
@@ -220,8 +237,9 @@ void EngineHub::startLocked() {
         return;
     }
     if (now < retryAfter_) return;
-    if (!fileExists(engineExe_)) engineExe_ = locate(L"engine\\MaimusiEngine.exe");
-    if (engineExe_.empty()) return;
+    std::wstring found = locateEngine();
+    if (found.empty()) return;  // being replaced by an installer
+    engineExe_ = std::move(found);
     std::wstring dir = engineExe_.substr(0, engineExe_.find_last_of(L'\\'));
     int idle = std::max(0, settings().getInt("idleUnloadMinutes"));
     std::wstring cmd = L"\"" + engineExe_ + L"\" --pipe \"" + pipeName_ + L"\" --mutex \"" + mutexName_ +

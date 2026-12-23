@@ -16,9 +16,11 @@ final class EngineHelper {
     /// Requests someone is waiting for; late or unwanted replies are dropped.
     private var waiting = Set<Int>()
     private var nextID = 1
-    /// Candidate tables are lazy in the service. Warm public fixed text before
-    /// exposing readiness so the first user's conversion gets the usual budget.
-    private var warmupID: Int?
+    /// Pipe writes happen here, never on the caller's thread: a helper that stopped
+    /// reading fills the pipe, and a blocked write would freeze typing.
+    private let writer = DispatchQueue(label: "maimusi.engine.writer", qos: .userInteractive)
+    /// Timed-out requests in a row without a single byte from the helper.
+    private var silentTimeouts = 0
     private var failures = 0
     private var retryAfter = Date.distantPast
     private(set) var lastUse = Date()
@@ -50,15 +52,15 @@ final class EngineHelper {
         p.standardInput = stdin
         p.standardOutput = stdout
         p.standardError = FileHandle.nullDevice
-        stdout.fileHandleForReading.readabilityHandler = { [weak self] h in
+        stdout.fileHandleForReading.readabilityHandler = { [weak self, weak p] h in
             let data = h.availableData
             if data.isEmpty {
                 h.readabilityHandler = nil
-            } else {
-                self?.receive(data)
+            } else if let p {
+                self?.receive(data, from: p)
             }
         }
-        p.terminationHandler = { [weak self] _ in self?.terminated() }
+        p.terminationHandler = { [weak self] p in self?.terminated(p) }
         do {
             try p.run()
         } catch {
@@ -70,7 +72,7 @@ final class EngineHelper {
         buffer.removeAll()
         responses.removeAll()
         waiting.removeAll()
-        warmupID = nil
+        silentTimeouts = 0
         _state = .starting
         lastUse = Date()
     }
@@ -80,7 +82,6 @@ final class EngineHelper {
         let p = process
         process = nil
         input = nil
-        warmupID = nil
         _state = .stopped
         lock.broadcast()
         lock.unlock()
@@ -95,20 +96,32 @@ final class EngineHelper {
         retryAfter = Date().addingTimeInterval(min(300, 5 * pow(2, Double(min(failures, 6)))))
     }
 
-    private func terminated() {
-        lock.lock()
-        if _state != .stopped {
-            process = nil
-            input = nil
-            noteFailure()
-        }
+    /// Give up on the running helper: count one failure and let the process go.
+    private func abandonLocked() {
+        noteFailure()
+        let p = process
+        process = nil
+        input = nil
+        p?.terminate()
         lock.broadcast()
-        lock.unlock()
     }
 
-    private func receive(_ data: Data) {
+    private func terminated(_ p: Process) {
         lock.lock()
         defer { lock.unlock() }
+        // A helper that was stopped or replaced may exit after its successor started.
+        guard p === process else { return }
+        process = nil
+        input = nil
+        noteFailure()
+        lock.broadcast()
+    }
+
+    private func receive(_ data: Data, from p: Process) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard p === process else { return }
+        silentTimeouts = 0
         buffer.append(data)
         while let nl = buffer.firstIndex(of: 0x0A) {
             let line = buffer.subdata(in: buffer.startIndex..<nl)
@@ -116,23 +129,15 @@ final class EngineHelper {
             guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
             if obj["op"] as? String == "ready" {
                 guard _state == .starting else { continue }
+                // The service loads its candidate tables before it says it is ready.
                 if obj["ok"] as? Bool == true {
-                    sendLocked(configuration.merging(["op": "configure"]) { $1 }, expectReply: false)
-                    warmupID = sendLocked(["op": "candidates", "word": "학교"])
-                    if warmupID == nil { noteFailure() }
-                } else {
-                    noteFailure()
-                }
-            } else if let id = obj["id"] as? Int, id == warmupID {
-                warmupID = nil
-                if obj["ok"] as? Bool == true {
-                    sendLocked(configuration.merging(["op": "configure"]) { $1 }, expectReply: false)
+                    sendLocked(configuration.merging(["op": "configure"]) { $1 })
                     Log.lifecycle.notice("engine helper ready")
                     _state = .ready
                     failures = 0
                 } else {
-                    noteFailure()
-                    process?.terminate()
+                    abandonLocked()
+                    return
                 }
             } else if let id = obj["id"] as? Int, waiting.contains(id) {
                 responses[id] = obj
@@ -142,7 +147,7 @@ final class EngineHelper {
     }
 
     @discardableResult
-    private func sendLocked(_ request: [String: Any], expectReply: Bool = true) -> Int? {
+    private func sendLocked(_ request: [String: Any]) -> Int? {
         guard let input else { return nil }
         let id = nextID
         nextID += 1
@@ -150,12 +155,9 @@ final class EngineHelper {
         req["id"] = id
         guard var data = try? JSONSerialization.data(withJSONObject: req) else { return nil }
         data.append(0x0A)
-        do {
-            try input.write(contentsOf: data)
-        } catch {
-            return nil
-        }
-        return expectReply ? id : nil
+        // A failed write means the helper is gone; its exit is reported separately.
+        writer.async { try? input.write(contentsOf: data) }
+        return id
     }
 
     /// Send a request and wait for its reply. Nil when not ready or too slow.
@@ -170,6 +172,11 @@ final class EngineHelper {
         while responses[id] == nil && _state == .ready {
             if !lock.wait(until: deadline) { break }
         }
+        if responses[id] == nil, _state == .ready {
+            silentTimeouts += 1
+            // Slow is fine, silent is not: start over instead of delaying every Space.
+            if silentTimeouts >= 3 { abandonLocked() }
+        }
         guard let reply = responses.removeValue(forKey: id), reply["ok"] as? Bool == true else { return nil }
         return reply
     }
@@ -178,9 +185,11 @@ final class EngineHelper {
     func configure(_ options: [String: Any]) {
         lock.lock()
         defer { lock.unlock() }
+        // Every preference change ends up here, most of them unrelated to the engine.
+        guard !NSDictionary(dictionary: options).isEqual(to: configuration) else { return }
         configuration = options
         if _state == .ready {
-            sendLocked(options.merging(["op": "configure"]) { $1 }, expectReply: false)
+            sendLocked(options.merging(["op": "configure"]) { $1 })
         }
     }
 }

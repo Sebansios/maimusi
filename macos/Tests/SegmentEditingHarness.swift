@@ -58,22 +58,33 @@ import AppKit
             apply()
             showPanel()
         }
-        func buttons(_ view: NSView) -> [NSButton] {
+        func actions(_ view: NSView) -> [SegmentActionView] {
             view.subviews.flatMap { subview in
-                (subview as? NSButton).map { [$0] } ?? buttons(subview)
+                (subview as? SegmentActionView).map { [$0] } ?? actions(subview)
             }
         }
-        showPanel()
-        for _ in 0..<2 {
-            buttons(panel.contentView!).first { $0.tag == HC_KEY_SHRINK_SEGMENT }!.performClick(nil)
+        func action(_ title: String) -> SegmentActionView? {
+            actions(panel.contentView!).first { $0.accessibilityLabel()?.hasPrefix(title) == true }
         }
+        func click(_ view: SegmentActionView?) {
+            guard let view, let event = NSEvent.mouseEvent(
+                with: .leftMouseDown, location: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            view.mouseDown(with: event)
+        }
+        showPanel()
+        // 한 번은 마우스로, 한 번은 VoiceOver의 누르기로.
+        click(action("줄이기"))
+        _ = action("줄이기")?.accessibilityPerformPress()
         check("native panel click changes marked document", clicked == 2 && textView.string == prefix + "학교에 간다" + suffix,
               "two split clicks, surrounding text unchanged")
-        let firstButtons = buttons(panel.contentView!)
-        check("native panel action availability", firstButtons.count == 4
-              && firstButtons.first { $0.tag == HC_KEY_MERGE_PREVIOUS }?.isEnabled == false
-              && firstButtons.first { $0.tag == HC_KEY_MERGE_NEXT }?.isEnabled == true,
-              "four visible actions with valid/invalid boundary states")
+        func available(_ title: String) -> Bool { action(title)?.onClick != nil }
+        let bits = hc_session_segment_actions(session)
+        check("native panel action availability", actions(panel.contentView!).count == 2
+              && available("줄이기") == (bits & UInt32(HC_SEGMENT_SHRINK) != 0)
+              && available("늘리기") && action("늘리기")?.isAccessibilityEnabled() == true,
+              "two visible actions follow the boundary states of the core")
 
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         if CommandLine.arguments.count > 1 {

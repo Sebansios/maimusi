@@ -7,6 +7,12 @@
 
 Hangul input method with automatic spacing.
 
+‘매무시’는 **매번 띄어쓰기하는 수고를 무시해도 되는 입력방식**이라는 뜻에서 붙인 이름입니다.
+
+![한글 조합과 자동 띄어쓰기 데모](docs/assets/readme-demo.gif)
+
+공식 제품 페이지의 데모 형식을 사용한 설명 애니메이션입니다.
+
 ```
 나는학교에간다        ⎵ →  나는 학교에 간다
 아버지가방에들어가신다  ⎵ →  아버지가 방에 들어가신다
@@ -23,7 +29,7 @@ Hangul input method with automatic spacing.
 |---|---|
 | macOS 13+ (Apple Silicon·Intel 유니버설) | 동작: InputMethodKit 입력기, 설치 패키지 |
 | Windows 10 1809+ (x64, 64·32비트 앱) | 동작: TSF 입력기, 설치 프로그램 ([windows/README.md](windows/README.md)) |
-| Linux | 계획: 공용 코어·엔진 재사용, 데스크톱 어댑터 미구현 ([설계](linux/README.md)) |
+| Linux | 개발 중: IBus 입력기, 설정 앱, Debian·Fedora 개발 패키지 ([검증 범위](linux/README.md)) |
 | iOS / Android 키보드 | 미구현 (경량 엔진은 모바일 메모리 한도를 고려해 설계) |
 
 배열은 **두벌식(KS X 5002)만** 지원합니다. 다른 배열은 판본별 명세와 조합 시험을 갖춘 뒤 추가합니다.
@@ -79,7 +85,7 @@ core/      Rust 코어: 자모·두벌식 조합기, 입력 세션 상태 기계
 engine/    Python 엔진 서비스(Kiwi 띄어쓰기 규칙, 한자·이모지·단위·날짜 후보)
 macos/     Swift + InputMethodKit 입력기, 빌드·패키지 스크립트
 windows/   TSF 입력기(C++), 설정 프로그램, Inno Setup 설치 프로그램
-linux/     Linux 어댑터 설계·지원 범위 (아직 미구현)
+linux/     IBus 어댑터·격리 시험 (실험 구현)
 packaging/ 설치 패키지 리소스, 설치 후 스크립트, 제거 스크립트
 tools/     모델 변환, 라이선스 수집, 개인정보 검사
 docs/      설계·서명·라이선스·개인정보 문서

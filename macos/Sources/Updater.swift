@@ -241,6 +241,12 @@ final class UpdateController: NSObject, URLSessionDataDelegate, URLSessionDownlo
 
     private func tick() {
         guard Settings.shared.bool("updateAutoCheck"), !busy else { return }
+        // 「나중에」 뒤 24시간이 지났으면 다음 확인을 기다리지 않고 다시 알린다.
+        if model.phase == .available, defaults.object(forKey: "updateRemindAfter") != nil, !snoozed,
+           let release = model.release, release.build != defaults.integer(forKey: "updateSkippedBuild") {
+            defaults.removeObject(forKey: "updateRemindAfter")
+            showWhenIdle()
+        }
         let now = Date()
         if let last = defaults.object(forKey: "updateLastCheck") as? Date {
             let age = now.timeIntervalSince(last)
@@ -264,7 +270,14 @@ final class UpdateController: NSObject, URLSessionDataDelegate, URLSessionDownlo
     /// manual: 입력 메뉴·설정에서 직접 확인. 결과를 바로 보여 주고 「건너뛴 판」도 다시 알린다.
     func check(manual: Bool) {
         if busy {
-            if manual { showPanel() }
+            if manual {
+                // 자동 확인이 도는 중이면 그 결과를 직접 확인한 것처럼 보여 준다.
+                if checkSession != nil {
+                    checkManual = true
+                    model.phase = .checking
+                }
+                showPanel()
+            }
             return
         }
         guard let url = manifestURL, !keys.isEmpty else {

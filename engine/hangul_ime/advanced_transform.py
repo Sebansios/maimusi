@@ -31,7 +31,7 @@ DATA_DIR = Path(__file__).with_name("converter_data")
 
 def _emoji_key(value: str) -> str:
     value = unicodedata.normalize("NFC", value).casefold().replace("_", " ").replace("-", " ")
-    return re.sub(r"\s+", " ", value).strip()
+    return " ".join(value.split())
 
 
 @dataclass(frozen=True)
@@ -193,32 +193,40 @@ class EmojiConverter(WordConverter):
 
 
 @lru_cache(maxsize=1)
-def _bundled_hanja():
-    entries = {}
+def _libhangul():
+    """libhangul 사전을 한 번만 읽는다: (낱말 -> 한자 후보, [(소리, 한자, 뜻풀이)] 한 글자 항목)."""
+    entries, singles = {}, []
     with (DATA_DIR / "hanja-libhangul-0.2.0.txt").open(encoding="utf-8") as handle:
         for line in handle:
             if line.startswith("#") or not line.strip():
                 continue
-            word, target, _comment = line.rstrip("\r\n").split(":", 2)
+            word, target, comment = line.rstrip("\r\n").split(":", 2)
             entries.setdefault(word, []).append(target)
-    return {word: tuple(_unique(values)) for word, values in entries.items()}
+            if len(word) == 1 and len(target) == 1:
+                singles.append((word, target, comment))
+    return {word: tuple(_unique(values)) for word, values in entries.items()}, singles
+
+
+def _bundled_hanja():
+    return _libhangul()[0]
+
+
+def _with_sound(gloss, word):
+    """뜻풀이에 소리가 빠졌으면 붙인다("강할" -> "강할 강"). 두음 법칙 소리로 찾은 글자는
+    본음 훈음 그대로 둔다(이:理 -> "다스릴 리")."""
+    said = gloss.endswith(word) or _initial_sound(gloss[-1]) == word
+    return gloss if said else f"{gloss} {word}"
 
 
 @lru_cache(maxsize=1)
 def _hanja_meanings():
     """(소리, 한자 한 글자) -> 훈음, 예: ("학", "學") -> "배울 학" (libhangul 한 글자 항목)."""
     meanings = {}
-    with (DATA_DIR / "hanja-libhangul-0.2.0.txt").open(encoding="utf-8") as handle:
-        for line in handle:
-            if line.startswith("#") or not line.strip():
-                continue
-            word, target, comment = line.rstrip("\r\n").split(":", 2)
-            # 뜻이 여러 개면 첫 뜻만("가르침 교, 가르칠 교" -> "가르침 교"), 소리가 빠졌으면 붙인다("강할" -> "강할 강").
-            gloss = comment.split(",")[0].strip()
-            if len(word) == 1 and len(target) == 1 and gloss and (word, target) not in meanings:
-                # 두음 법칙 소리로 찾은 글자는 본음 훈음 그대로 둔다(이:理 -> "다스릴 리").
-                said = gloss.endswith(word) or _initial_sound(gloss[-1]) == word
-                meanings[(word, target)] = gloss if said else f"{gloss} {word}"
+    for word, target, comment in _libhangul()[1]:
+        # 뜻이 여러 개면 첫 뜻만("가르침 교, 가르칠 교" -> "가르침 교").
+        gloss = comment.split(",")[0].strip()
+        if gloss and (word, target) not in meanings:
+            meanings[(word, target)] = _with_sound(gloss, word)
     return meanings
 
 
@@ -229,25 +237,18 @@ def _hanja_by_gloss():
     libhangul 한 글자 항목의 모든 뜻을 쓴다(물 수, 고를 수 -> 물수·고를수). 두음 법칙 소리로도
     찾는다(다스릴리·다스릴이 -> 理). 자주 쓰는 한자가 앞에 온다."""
     index = {}
-    with (DATA_DIR / "hanja-libhangul-0.2.0.txt").open(encoding="utf-8") as handle:
-        for line in handle:
-            if line.startswith("#") or not line.strip():
+    for word, target, comment in _libhangul()[1]:
+        for gloss in comment.split(","):
+            gloss = gloss.strip()
+            if not gloss:
                 continue
-            word, target, comment = line.rstrip("\r\n").split(":", 2)
-            if len(word) != 1 or len(target) != 1:
-                continue
-            for gloss in comment.split(","):
-                gloss = gloss.strip()
-                if not gloss:
-                    continue
-                said = gloss.endswith(word) or _initial_sound(gloss[-1]) == word
-                full = gloss if said else f"{gloss} {word}"
-                key = full.replace(" ", "")
-                for k in {key, key[:-1] + word}:
-                    if len(k) >= 2 and all("가" <= c <= "힣" for c in k):
-                        entries = index.setdefault(k, [])
-                        if all(e[0] != target for e in entries):
-                            entries.append((target, word, full))
+            full = _with_sound(gloss, word)
+            key = full.replace(" ", "")
+            for k in {key, key[:-1] + word}:
+                if len(k) >= 2 and all("가" <= c <= "힣" for c in k):
+                    entries = index.setdefault(k, [])
+                    if all(e[0] != target for e in entries):
+                        entries.append((target, word, full))
     usage = _hanja_usage()
     for entries in index.values():
         entries.sort(key=lambda e: -usage.get(e[0], (False, False, 0))[2])

@@ -26,6 +26,18 @@ MAX_WORD = 40
 _WORD = re.compile(r"[가-힣A-Za-z0-9](?:[가-힣A-Za-z0-9\-·’']*[가-힣A-Za-z0-9])?")
 
 
+def usable_word(word):
+    return type(word) is str and 2 <= len(word) <= MAX_WORD and _WORD.fullmatch(word) is not None
+
+
+def _usable_case(case):
+    if type(case) is not dict or set(case) != {"compact", "spaced"} or type(case["spaced"]) is not str:
+        return False
+    compact, spaced = case["compact"], case["spaced"]
+    return (usable_word(compact) and spaced.replace(" ", "") == compact
+            and "  " not in spaced and spaced == spaced.strip())
+
+
 @dataclass
 class SpacingPreferences:
     enabled: bool = True
@@ -62,17 +74,14 @@ class SpacingPreferences:
         if type(self.words) is not list or len(self.words) > MAX_WORDS:
             raise ValueError(f"사용자 단어는 최대 {MAX_WORDS:,}개입니다")
         for word in self.words:
-            if type(word) is not str or not 2 <= len(word) <= MAX_WORD or not _WORD.fullmatch(word):
+            if not usable_word(word):
                 raise ValueError("사용자 단어는 띄어쓰기 없는 2–40자 낱말이어야 합니다")
         if type(self.learned) is not list or len(self.learned) > MAX_LEARNED:
             raise ValueError(f"기억한 경계는 최대 {MAX_LEARNED:,}개입니다")
         for case in self.learned:
             if type(case) is not dict or set(case) != {"compact", "spaced"}:
                 raise ValueError("기억한 경계에는 compact와 spaced가 필요합니다")
-            compact, spaced = case["compact"], case["spaced"]
-            if (type(compact) is not str or type(spaced) is not str or not 2 <= len(compact) <= MAX_WORD
-                    or not _WORD.fullmatch(compact) or spaced.replace(" ", "") != compact
-                    or "  " in spaced or spaced != spaced.strip()):
+            if not _usable_case(case):
                 raise ValueError("기억한 경계의 형식이 올바르지 않습니다")
         seen = set()
         for term in self.terms:
@@ -99,6 +108,17 @@ class SpacingPreferences:
         if type(payload) is not dict or set(payload) - {f.name for f in fields(cls)}:
             raise ValueError("알 수 없는 띄어쓰기 설정 항목입니다")
         return cls(**deepcopy(payload)).validate()
+
+    @classmethod
+    def from_host(cls, payload):
+        """입력기가 보낸 설정. 단어장에는 엔진이 쓰지 못하는 말(C++, 學校, 자모 등)도 들어올 수 있다.
+        그런 항목만 빼고 쓴다. 한 항목 때문에 나머지 단어와 띄어쓰기 규칙까지 버리지 않는다."""
+        if type(payload) is dict:
+            payload = dict(payload)
+            for key, usable, limit in (("words", usable_word, MAX_WORDS), ("learned", _usable_case, MAX_LEARNED)):
+                if type(payload.get(key)) is list:
+                    payload[key] = [item for item in payload[key] if usable(item)][-limit:]
+        return cls.from_dict(payload)
 
     def preset(self, name):
         if name not in ("standard", "permitted", "model"):

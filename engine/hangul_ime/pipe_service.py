@@ -291,9 +291,7 @@ def main(argv=None):
     try:
         attributes = _security_attributes(pipe_sddl(_user_sid()))
         service = Service()
-        # Candidate tables load lazily; warm them with fixed public text so the
-        # first real conversion gets the usual time budget.
-        service.handle({"op": "candidates", "word": "학교"})
+        service.warm()
     except Exception:
         return 1
     server = PipeServer(service, args.idle_minutes)

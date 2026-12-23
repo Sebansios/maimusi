@@ -270,10 +270,15 @@ def test_service_ready_reports_non_sensitive_model_identity(monkeypatch, capsys)
     from hangul_ime import ime_service
     info = dict(loaded=True, status="loaded", model_sha256="a" * 64,
                 confidence_threshold=1.3, error=None)
-    monkeypatch.setattr(ime_service, "Service", lambda: SimpleNamespace(spacer=SimpleNamespace(refiner_info=info)))
+    # 후보 표는 준비됐다고 알리기 전에 읽는다. 첫 변환이 읽는 시간만큼 늦어지지 않게 한다.
+    warmed = []
+    service = SimpleNamespace(spacer=SimpleNamespace(refiner_info=info),
+                              warm=lambda: warmed.append(capsys.readouterr().out))
+    monkeypatch.setattr(ime_service, "Service", lambda: service)
     monkeypatch.setattr(ime_service.sys, "stdin", io.StringIO(""))
     assert ime_service.main() == 0
     assert json.loads(capsys.readouterr().out)["refiner"] == info
+    assert warmed == [""]
 
 
 def test_service_reads_utf8_and_skips_a_leading_byte_order_mark(monkeypatch):
@@ -282,6 +287,9 @@ def test_service_reads_utf8_and_skips_a_leading_byte_order_mark(monkeypatch):
 
     class FakeService:
         spacer = SimpleNamespace(refiner_info=None)
+
+        def warm(self):
+            pass
 
         def handle(self, request):
             return {"text": request["text"]}

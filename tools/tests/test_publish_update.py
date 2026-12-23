@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import plistlib
 from pathlib import Path
 import sys
 import tempfile
@@ -29,6 +30,9 @@ class PublishOrderTests(unittest.TestCase):
         self.pkg = self.dir / 'Maimusi-9.9.9.pkg'
         self.pkg.write_bytes(b'package bytes')
         self.local = (self.pkg.stat().st_size, um.sha256_file(self.pkg))
+        app = mock.patch.object(pu, 'BUILT_APP', self.dir / 'App/Contents')
+        app.start()
+        self.addCleanup(app.stop)
         self.build = int(json.loads((um.ROOT / 'versions.json').read_text())['build'])
 
     def tearDown(self):
@@ -82,6 +86,14 @@ class PublishOrderTests(unittest.TestCase):
         uploads = [c for c in run.call_args_list if 'r2' in c.args[0]]
         self.assertEqual(uploads, [])
 
+    def test_a_stale_local_app_is_not_asked_to_verify(self):
+        (self.dir / 'App/Contents').mkdir(parents=True)
+        for build, code in ((self.build - 1, 1), (self.build, 0)):
+            (self.dir / 'App/Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleVersion': str(build)}))
+            result, run = self.run_tool(self.local)
+            self.assertEqual(result, code)
+            self.assertEqual(any('--verify-update' in call.args[0] for call in run.call_args_list), code == 0)
+
     def test_never_goes_below_published_build(self):
         self.assertEqual(self.run_tool(remote=self.local)[0], 0)
         higher = self.published(self.build + 5)
@@ -90,6 +102,25 @@ class PublishOrderTests(unittest.TestCase):
         self.assertEqual(self.run_tool(remote=self.local, current=same)[0], 1)
         lower = self.published(self.build - 1)
         self.assertEqual(self.run_tool(remote=self.local, current=lower)[0], 0)
+
+    def test_linux_distribution_paths_are_separate_and_dry_run_does_not_upload(self):
+        package = self.dir / 'maimusi_0.5.3_amd64.deb'
+        package.write_bytes(b'package bytes')
+        args = ['--platform', 'linux-deb', '--file', str(package),
+                '--key', str(self.dir / 'keys/pub-1.key'), '--keys', str(self.ring),
+                '--out-dir', str(self.dir / 'out'), '--distribution-id', 'ubuntu',
+                '--distribution-version', '24.04', '--arch', 'x86_64', '--python-abi', '3.12']
+        with mock.patch.object(pu, 'remote_sha256', return_value=self.local) as remote, \
+             mock.patch.object(pu, 'fetch', return_value=None) as fetch, \
+             mock.patch.object(pu.subprocess, 'run') as run, \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(pu.main(args), 0)
+        remote.assert_called_once_with(pu.PUBLIC + 'linux/ubuntu/24.04/x86_64/' + package.name)
+        fetch.assert_called_once_with(pu.PUBLIC + 'update/linux/ubuntu/24.04/x86_64.json', um.MAX_MANIFEST)
+        info = um.verify_manifest((self.dir / 'out/linux/ubuntu/24.04/x86_64.json').read_bytes(),
+                                  um.load_keys(self.ring), 'linux-deb')
+        self.assertEqual(info['distribution'], {'id': 'ubuntu', 'version': '24.04'})
+        self.assertFalse(any('r2' in call.args[0] for call in run.call_args_list))
 
 
 if __name__ == '__main__':

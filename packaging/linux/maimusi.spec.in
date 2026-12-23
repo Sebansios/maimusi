@@ -1,0 +1,31 @@
+Name: maimusi
+Version: @VERSION@
+Release: @BUILD@%{?dist}
+Summary: Hangul input method with automatic spacing
+License: LicenseRef-Proprietary AND LGPL-3.0-or-later AND BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 AND Apache-2.0 AND CNRI-Python AND MPL-2.0 AND PSF-2.0 AND Unicode-3.0
+URL: https://sebansios.com
+Packager: Sebansios <admin@sebansios.com>
+Requires: python(abi) = %{python_abi}, python3, python3-gobject, python3-cryptography, gtk3, fontconfig, google-noto-color-emoji-fonts, ibus, ibus-libs, glibc, libgcc, libstdc++, zlib
+
+# NumPy's private, hash-named libraries are shipped inside the same wheel.
+# RPM's symbol-version generator names them differently from its Provides.
+%global __requires_exclude ^lib(gfortran|quadmath)-.*\.so.*
+
+%description
+Maimusi provides an IBus input method and a local spacing engine.
+
+%install
+mkdir -p %{buildroot}
+cp -a %{maimusi_stage}/usr %{buildroot}/
+
+%files
+/usr/lib/maimusi
+/usr/share/ibus/component/maimusi.xml
+/usr/share/applications/maimusi-preferences.desktop
+%if 0%{?maimusi_fonts}
+/usr/share/fonts/maimusi
+%endif
+%if 0%{?maimusi_gnome_extension}
+/usr/share/gnome-shell/extensions/maimusi@sebansios.com
+%endif
+/usr/share/doc/maimusi

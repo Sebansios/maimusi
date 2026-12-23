@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=매무시 설정
+GenericName=Input Method Settings
+Exec=/usr/lib/maimusi/maimusi-preferences
+Icon=preferences-desktop-keyboard
+Terminal=false
+Categories=Settings;DesktopSettings;

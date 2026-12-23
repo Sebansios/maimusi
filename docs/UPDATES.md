@@ -31,6 +31,24 @@ Windows 판은 아직 구현하지 않았습니다.
 
 ## 형식
 
+### Linux 대상 구분
+
+Linux 개발판의 서명 형식은 `platform: linux-deb` 또는 `linux-rpm`을 사용합니다.
+`distribution: {"id": "ubuntu", "version": "24.04"}`처럼 `/etc/os-release`의
+배포판·버전을 정확히 기록하고 `architectures`에 `x86_64` 또는 `aarch64` 하나를
+지정합니다. 패키지의 Python minor ABI도 `python_abi: "3.12"`처럼 서명된 필드로
+기록하고 설치한 시스템의 Python과 대조합니다. deb 대상은 Debian·Ubuntu, rpm 대상은 Fedora입니다. 설치한 시스템과
+일치하지 않는 패키지를 업데이트로 제공하지 않습니다.
+
+업데이트 정보의 경로는 `update/linux/<id>/<version>/<arch>.json`, 설치 파일은
+`linux/<id>/<version>/<arch>/<파일명>`으로 분리합니다. 같은 파일명에 다른 Python·ELF
+ABI를 가진 패키지가 들어갈 수 있으므로 배포판별 파일을 같은 공개 경로에 덮어쓰지 않습니다.
+서명 도구에는 `--distribution-id`, `--distribution-version`, `--arch`, `--python-abi`를 지정합니다.
+Linux 패키지 확장자와 최대 크기도 서명 검증 시 확인합니다.
+
+이는 형식·도구 준비이며 Linux 업데이트가 공개됐다는 뜻이 아닙니다. 실제 출시와
+업데이트 게시에는 [Linux 기능 동등성 검토](LINUX_PARITY.md)와 사용자 검토가 필요합니다.
+
 `macos.json`(최대 64 KiB):
 
 ```json

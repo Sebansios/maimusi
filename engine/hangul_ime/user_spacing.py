@@ -23,7 +23,11 @@ def _pattern(compact):
 
 
 def apply_user(text, preferences):
-    cases = [(w, w) for w in preferences.words] + [(c["compact"], c["spaced"]) for c in preferences.learned]
+    # 정규식은 이 글에 실제로 들어 있는 항목에만 만든다. 단어장이 상한(7,000개)까지 차도
+    # Space 한 번에 드는 시간이 늘지 않게 한다.
+    squeezed = text.replace(" ", "")
+    cases = [(w, w) for w in preferences.words if w in squeezed]
+    cases += [(c["compact"], c["spaced"]) for c in preferences.learned if c["compact"] in squeezed]
     if not cases:
         return text
     from .converter_helpers import is_particle

@@ -84,12 +84,15 @@ final class InputController: IMKInputController {
         if KeyMapping.isEditSelection(event), !markedState.isActive {
             return editSelection(in: client)
         }
+        let wasActive = markedState.isActive
         let (key, ch) = KeyMapping.coreKey(for: event)
         var out = hc_output()
         EngineHub.shared.withBackend { hc_session_key(session, key, ch, $0, &out) }
+        let consumed = out.consumed
         apply(out, to: client)
+        if !wasActive, markedState.isActive { EngineHub.shared.warmUp() }
         takeLearning()
-        return out.consumed
+        return consumed
     }
 
     private func apply(_ out: hc_output, to client: IMKTextInput, replacementRange: NSRange? = nil) {
@@ -100,7 +103,7 @@ final class InputController: IMKInputController {
                           target: .init(markedRange: { client.markedRange() },
                                         insert: { client.insertText($0, replacementRange: $1) },
                                         mark: { client.setMarkedText($0, selectionRange: $1, replacementRange: $2) }))
-        updateCandidates(out, client: client)
+        updateCandidates(out, preedit: preedit, client: client)
     }
 
     private func attributes(_ style: Int, _ range: NSRange) -> [NSAttributedString.Key: Any] {
@@ -125,7 +128,7 @@ final class InputController: IMKInputController {
         return s
     }
 
-    private func updateCandidates(_ out: hc_output, client: IMKTextInput) {
+    private func updateCandidates(_ out: hc_output, preedit: String, client: IMKTextInput) {
         guard out.highlight_start >= 0 else {
             CandidatePanel.shared.hide()
             return
@@ -140,12 +143,8 @@ final class InputController: IMKInputController {
         _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
         CandidatePanel.shared.onSelect = { [weak self] index in self?.choose(index) }
         CandidatePanel.shared.onSegmentAction = { [weak self] key in self?.editSegment(key) }
-        let preedit = " " + (out.preedit.map { String(cString: $0) } ?? "") + " "
         // 기억한 띄어쓰기가 이 문장에 쓰였으면 후보 창에 알린다(입력 메뉴에서 잊을 수 있다).
-        let remembered = Settings.shared.learnedBoundaries.contains { b in
-            guard let spaced = b["spaced"] else { return false }
-            return preedit.contains(" " + spaced + " ") || preedit.contains(" " + spaced)
-        }
+        let remembered = EngineHub.shared.usesRemembered(preedit)
         CandidatePanel.shared.show(items, notes: notes, selected: Int(out.candidate_index),
                                    segmentActions: hc_session_segment_actions(session), remembered: remembered, below: rect)
     }

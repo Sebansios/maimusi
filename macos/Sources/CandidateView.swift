@@ -372,6 +372,13 @@ final class SegmentActionView: NSStackView {
     }
 
     override func mouseDown(with event: NSEvent) { onClick?() }
+
+    /// VoiceOver의 누르기. 버튼이라고 알리므로 눌러도 같은 일을 해야 한다.
+    override func accessibilityPerformPress() -> Bool {
+        guard let onClick else { return false }
+        onClick()
+        return true
+    }
 }
 
 /// 작은 키캡: 둥근 테두리 안의 키 기호.

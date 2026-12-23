@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component>
+  <name>org.freedesktop.IBus.Maimusi</name>
+  <description>매무시 Korean input method</description>
+  <exec>/usr/lib/maimusi/ibus-engine-maimusi --ibus</exec>
+  <version>0.5.3</version>
+  <license>All rights reserved</license>
+  <author>Maimusi</author>
+  <homepage>https://sebansios.com/maimusi</homepage>
+  <engines><engine>
+    <name>maimusi</name><longname>매무시</longname><description>Hangul input method with automatic spacing</description>
+    <language>ko</language><license>All rights reserved</license><author>Maimusi</author>
+    <layout>us</layout><symbol>한</symbol>
+    <setup>/usr/lib/maimusi/maimusi-preferences</setup>
+  </engine></engines>
+</component>

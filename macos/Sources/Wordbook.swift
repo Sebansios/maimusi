@@ -11,8 +11,8 @@ enum Wordbook {
     static let subfolder = "Maimusi"
     static let filePrefix = "maimusi-wordbook-"
 
-    struct WordItem: Codable { var word: String; var at: String; var removed: Bool? }
-    struct BoundaryItem: Codable { var compact: String; var spaced: String; var at: String; var removed: Bool? }
+    struct WordItem: Codable { var word: String; var at: String?; var removed: Bool? }
+    struct BoundaryItem: Codable { var compact: String; var spaced: String; var at: String?; var removed: Bool? }
     struct File: Codable {
         var format: String
         var version: Int
@@ -98,21 +98,24 @@ enum Wordbook {
         return try encoder.encode(file)
     }
 
-    enum ReadError: Error { case notWordbook, newerVersion }
+    enum ReadError: Error { case notWordbook, newerVersion, tooMany }
 
     /// 단어장 파일을 읽는다. 단어와 띄어쓰기는 엔진과 같은 규칙으로 걸러 낸다.
     static func decode(_ data: Data) throws -> (state: State, device: String?) {
         let file = try JSONDecoder().decode(File.self, from: data)
         guard file.format == format else { throw ReadError.notWordbook }
         guard file.version <= version else { throw ReadError.newerVersion }
-        func time(_ s: String) -> Double { iso.date(from: s)?.timeIntervalSince1970 ?? 0 }
+        func time(_ s: String?) -> Double { s.flatMap(iso.date(from:))?.timeIntervalSince1970 ?? 0 }
         var state = State()
         for w in file.words where valid(w.word) {
             state.words[w.word] = Item(spaced: nil, at: time(w.at), removed: w.removed ?? false)
         }
         for b in file.boundaries where valid(b.compact) && b.spaced.replacingOccurrences(of: " ", with: "") == b.compact
             && !b.spaced.contains("  ") {
-            state.boundaries[b.compact] = Item(spaced: b.spaced, at: time(b.at), removed: b.removed ?? false)
+            // 지운 기록에는 띄어쓰기를 두지 않는다. 이 기기의 지운 기록(localState)과 꼴이 다르면 같은 상태를
+            // 다르다고 보고 끝없이 다시 맞춘다.
+            let removed = b.removed ?? false
+            state.boundaries[b.compact] = Item(spaced: removed ? nil : b.spaced, at: time(b.at), removed: removed)
         }
         return (state, file.device)
     }
@@ -148,6 +151,9 @@ enum Wordbook {
                 boundaries += 1
             }
         }
+        // 넘치는 만큼 원래 있던 단어를 밀어내지 않는다.
+        guard state.words.values.filter({ !$0.removed }).count <= Settings.maxWords,
+              state.boundaries.values.filter({ !$0.removed }).count <= Settings.maxLearned else { throw ReadError.tooMany }
         apply(state)
         return (words, boundaries)
     }
@@ -202,6 +208,11 @@ enum Wordbook {
             var merged = local
             var failure: String?
             do {
+                // 고른 폴더가 지워졌거나 외장 디스크가 빠졌으면 새로 만들지 않고 알린다.
+                var isDirectory: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                    throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "고른 폴더를 찾을 수 없습니다"])
+                }
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let own = filePrefix + id + ".json"
                 for url in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
@@ -263,13 +274,19 @@ enum Wordbook {
         let other = """
         {"format":"maimusi-wordbook","version":1,"device":"0ther0ne","updated":"\(later)",
          "words":[{"word":"다른기기단어","at":"\(later)"},{"word":"지울단어","at":"\(later)","removed":true}],
-         "boundaries":[{"compact":"원물로","spaced":"원물로","at":"\(later)"}]}
+         "boundaries":[{"compact":"원물로","spaced":"원물로","at":"\(later)"},
+                       {"compact":"먹어버렸다","spaced":"먹어버렸다","at":"\(later)","removed":true}]}
         """
         try? Data(other.utf8).write(to: dir.appendingPathComponent(filePrefix + "0ther0ne.json"))
         d.set(folder.path, forKey: "syncFolder")
         var done = false, failure: String?
         syncNow { failure = $0; done = true }
         while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        // 다른 기기에서 지운 띄어쓰기가 있어도 한 번으로 끝난다(예전에는 1초마다 되풀이했다).
+        var again = 0
+        let repeats = NotificationCenter.default.addObserver(forName: didSync, object: nil, queue: .main) { _ in again += 1 }
+        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        NotificationCenter.default.removeObserver(repeats)
         let words = Set(s.userWords)
         let ownURL = dir.appendingPathComponent(filePrefix + deviceID + ".json")
         let own = (try? Data(contentsOf: ownURL)).flatMap { try? decode($0) }
@@ -277,7 +294,27 @@ enum Wordbook {
         ok = ok && words == ["이기기단어", "다른기기단어"]
         ok = ok && s.learnedBoundaries.contains { $0["compact"] == "원물로" }
         ok = ok && own?.state.words["지울단어"]?.removed == true && own?.device == deviceID
-        print("\(ok ? "PASS" : "FAIL")  wordbook sync: words=\(words.sorted()) learned=\(s.learnedBoundaries.count) own file=\(own != nil) error=\(failure ?? "-")")
+        ok = ok && again == 0
+        print("\(ok ? "PASS" : "FAIL")  wordbook sync: words=\(words.sorted()) learned=\(s.learnedBoundaries.count) own file=\(own != nil) repeats=\(again) error=\(failure ?? "-")")
+        // 폴더가 사라지면 새로 만들지 않고 실패로 알린다.
+        d.set(folder.path + "/없는 폴더", forKey: "syncFolder")
+        done = false
+        failure = nil
+        syncNow { failure = $0; done = true }
+        while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        let missing = failure != nil && !FileManager.default.fileExists(atPath: folder.path + "/없는 폴더")
+        print("\(missing ? "PASS" : "FAIL")  wordbook sync: missing folder reported, not recreated (\(failure ?? "-"))")
+        // 상한을 넘는 파일은 통째로 거절하고 원래 단어를 지킨다.
+        let kept = s.userWords
+        let many = State(words: Dictionary(uniqueKeysWithValues: (0..<Settings.maxWords).map { ("단어\($0)", Item(spaced: nil, at: 1, removed: false)) }))
+        let big = folder.appendingPathComponent("big.json")
+        try? encode(many, device: nil, includeRemoved: false).write(to: big)
+        var refused = false
+        do { _ = try importFile(big) } catch ReadError.tooMany { refused = true } catch {}
+        try? FileManager.default.removeItem(at: big)
+        let safe = refused && s.userWords == kept
+        print("\(safe ? "PASS" : "FAIL")  wordbook import: over the limit is refused, existing words kept")
+        ok = ok && missing && safe
         for key in ["userWords", "learnedBoundaries", "wordbookStamps", "lastLearned", "syncFolder", "syncLast", "syncError", "deviceID"] {
             d.removeObject(forKey: key)
         }
@@ -307,6 +344,13 @@ enum Wordbook {
         let filtered = try? decode(Data(bad.utf8))
         check("wordbook: invalid entries dropped", filtered?.state.words.isEmpty == true && filtered?.state.boundaries.isEmpty == true,
               "spaced words and mismatched spacing")
+        let bare = #"{"format":"maimusi-wordbook","version":1,"updated":"","words":[{"word":"찰떡엔진"}],"boundaries":[]}"#
+        check("wordbook: missing time accepted", (try? decode(Data(bare.utf8)))?.state.words["찰떡엔진"]?.at == 0,
+              "same as Windows and Linux")
+        var gone = State()
+        gone.boundaries["원물로"] = Item(spaced: nil, at: 40, removed: true)
+        let reread = (try? encode(gone, device: nil, includeRemoved: true)).flatMap { try? decode($0) }
+        check("wordbook: removal survives a file round trip", reread?.state == gone, "otherwise sync never settles")
         check("wordbook: other formats rejected", (try? decode(Data(#"{"format":"x","version":1,"updated":"","words":[],"boundaries":[]}"#.utf8))) == nil,
               "format must be maimusi-wordbook")
     }

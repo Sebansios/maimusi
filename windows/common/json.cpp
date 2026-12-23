@@ -126,7 +126,9 @@ private:
                 if (i_ >= s_.size() || s_[i_++] != ':') return false;
                 Json v;
                 if (!value(v, depth + 1)) return false;
-                out.set(key, std::move(v));
+                // Not set(): that searches every earlier member, and a full
+                // wordbook has thousands. find() returns the last duplicate.
+                out.add(std::move(key), std::move(v));
                 ws();
                 if (i_ >= s_.size()) return false;
                 if (s_[i_] == ',') { ++i_; continue; }
@@ -204,8 +206,9 @@ void Json::push(Json v) {
 }
 
 const Json *Json::find(const std::string &key) const {
-    for (auto &m : members_)
-        if (m.first == key) return &m.second;
+    // From the back: a parsed object keeps duplicate keys and the last one counts.
+    for (auto m = members_.rbegin(); m != members_.rend(); ++m)
+        if (m->first == key) return &m->second;
     return nullptr;
 }
 
@@ -216,9 +219,9 @@ const Json &Json::operator[](const std::string &key) const {
 
 void Json::set(const std::string &key, Json v) {
     type_ = Type::Object;
-    for (auto &m : members_) {
-        if (m.first == key) {
-            m.second = std::move(v);
+    for (auto m = members_.rbegin(); m != members_.rend(); ++m) {
+        if (m->first == key) {
+            m->second = std::move(v);
             return;
         }
     }

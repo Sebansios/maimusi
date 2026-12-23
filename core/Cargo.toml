@@ -7,7 +7,7 @@ publish = false
 
 [lib]
 name = "hangul_core"
-crate-type = ["rlib", "staticlib"]
+crate-type = ["rlib", "staticlib", "cdylib"]
 
 # Keep dependencies vendored so release/mobile builds stay offline.
 [dependencies]

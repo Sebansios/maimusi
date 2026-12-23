@@ -50,7 +50,7 @@ bool exportTo(const std::wstring &file);
 // Adds what is missing; never removes (a file the user picked). Returns false
 // if the file is not a wordbook; otherwise the counts of words added and of
 // spacings added or changed.
-bool importFrom(const std::wstring &file, int &words, int &boundaries);
+bool importFrom(const std::wstring &file, int &words, int &boundaries, std::string *error = nullptr);
 
 // Reads the other devices' files, merges, writes this device's file and the
 // settings. Does nothing (returns true) without a sync folder. On failure

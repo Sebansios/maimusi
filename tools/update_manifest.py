@@ -37,8 +37,31 @@ MAX_NOTES = 8
 MAX_NOTE = 200
 DOWNLOAD_BASE = "https://dl.sebansios.com/maimusi/"
 PAGE = "https://sebansios.com/maimusi"
-PLATFORMS = ("macos", "windows")
+PLATFORMS = ("macos", "windows", "linux-deb", "linux-rpm")
 KEY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+def linux_target(platform: str, distribution, architectures) -> tuple[str, str, str]:
+    """Native packages are specific to a distribution release and architecture."""
+    supported = {"linux-deb": {"debian", "ubuntu"}, "linux-rpm": {"fedora"}}
+    if (not isinstance(distribution, dict) or not isinstance(distribution.get("id"), str)
+            or distribution["id"] not in supported.get(platform, set())):
+        raise ValueError("bad Linux distribution")
+    version = distribution.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9][0-9A-Za-z._-]{0,31}", version):
+        raise ValueError("bad Linux distribution version")
+    if not isinstance(architectures, list) or len(architectures) != 1 or architectures[0] not in ("x86_64", "aarch64"):
+        raise ValueError("one Linux package architecture is required")
+    return distribution["id"], version, architectures[0]
+
+
+def manifest_path(platform: str, distribution=None, architectures=None) -> str:
+    if platform.startswith("linux-"):
+        distro, version, arch = linux_target(platform, distribution, architectures)
+        return f"linux/{distro}/{version}/{arch}.json"
+    if platform not in PLATFORMS:
+        raise ValueError("wrong platform")
+    return f"{platform}.json"
 
 
 def b64(data: bytes) -> str:
@@ -124,7 +147,27 @@ def build_payload(args) -> dict:
         payload["minimum_os"] = args.minimum_os
     if args.arch:
         payload["architectures"] = sorted(set(args.arch))
+    if args.platform.startswith("linux-"):
+        payload["distribution"] = {"id": args.distribution_id, "version": args.distribution_version}
+        payload["python_abi"] = args.python_abi
+        try:
+            validate_linux_release(payload)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
     return payload
+
+
+def safe_name(name, extension: str) -> bool:
+    return (isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) is not None
+            and name.endswith(extension))
+
+
+def validate_linux_release(info: dict) -> None:
+    linux_target(info["platform"], info.get("distribution"), info.get("architectures"))
+    if not isinstance(info.get("python_abi"), str) or not re.fullmatch(r"[1-9][0-9]?\.[0-9]{1,2}", info["python_abi"]):
+        raise ValueError("bad Linux Python ABI")
+    if not safe_name(info["file"].get("name"), ".deb" if info["platform"] == "linux-deb" else ".rpm"):
+        raise ValueError("bad Linux package filename")
 
 
 def sign(args) -> int:
@@ -176,12 +219,20 @@ def verify_manifest(data: bytes, keys: dict[str, bytes], platform: str | None = 
         raise ValueError("wrong platform")
     if info.get("channel") != "stable":
         raise ValueError("not a stable release")
-    file = info.get("file", {})
-    url = str(file.get("url", ""))
-    if not (url.startswith("https://") or (allow_loopback and url.startswith("http://127.0.0.1:"))) or not re.fullmatch(r"[0-9a-f]{64}", file.get("sha256", "")):
+    file = info.get("file")
+    if not isinstance(file, dict):
         raise ValueError("bad file entry")
-    if not isinstance(info.get("build"), int) or info["build"] <= 0:
+    url = str(file.get("url", ""))
+    if not (url.startswith("https://") or (allow_loopback and url.startswith("http://127.0.0.1:"))) or not re.fullmatch(r"[0-9a-f]{64}", str(file.get("sha256", ""))):
+        raise ValueError("bad file entry")
+    if not safe_name(file.get("name"), {"macos": ".pkg", "windows": ".exe"}.get(info["platform"], "")):
+        raise ValueError("bad package filename")
+    if type(file.get("bytes")) is not int or not 0 < file["bytes"] <= 1 << 30:
+        raise ValueError("bad package size")
+    if type(info.get("build")) is not int or info["build"] <= 0:
         raise ValueError("bad build")
+    if info["platform"].startswith("linux-"):
+        validate_linux_release(info)
     return info
 
 
@@ -213,6 +264,9 @@ def main(argv=None) -> int:
     s.add_argument("--page")
     s.add_argument("--minimum-os")
     s.add_argument("--arch", action="append")
+    s.add_argument("--distribution-id", choices=("debian", "ubuntu", "fedora"))
+    s.add_argument("--distribution-version")
+    s.add_argument("--python-abi")
     s.add_argument("--out")
     v = sub.add_parser("verify")
     v.add_argument("manifest")

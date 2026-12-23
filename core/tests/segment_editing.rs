@@ -1,4 +1,4 @@
-use hangul_core::{Backend, Key, Session};
+use hangul_core::{Backend, Key, Options, Session};
 use hangul_core::session::{SEGMENT_EXPAND, SEGMENT_MERGE_NEXT, SEGMENT_MERGE_PREVIOUS, SEGMENT_SHRINK};
 
 #[derive(Default)]
@@ -364,4 +364,35 @@ fn hand_edited_boundaries_are_offered_once_for_learning() {
     if out.commit == "학교에 간다" {
         assert_eq!(s.take_learning(), None);
     }
+}
+
+#[test]
+fn learning_survives_punctuation_typed_after_the_edit() {
+    let (mut s, mut b) = selected("학교에 간다");
+    s.handle(Key::MergePrevious, &mut b);
+    s.handle(Key::Char('.'), &mut b);
+    let out = s.handle(Key::Enter, &mut b);
+    assert_eq!(out.commit, "학교에간다.");
+    assert_eq!(s.take_learning(), Some(("학교에 간다.".into(), "학교에간다.".into())));
+    // 부호만 붙이고 경계를 고치지 않았으면 배울 것이 없다.
+    let (mut s, mut b) = selected("학교에 간다");
+    s.handle(Key::Char('.'), &mut b);
+    s.handle(Key::Enter, &mut b);
+    assert_eq!(s.take_learning(), None);
+}
+
+#[test]
+fn buffer_limit_never_splits_the_syllable_under_construction() {
+    let mut s = Session::new(Options { max_buffer: 5, ..Options::default() });
+    let mut b = Probe::default();
+    let mut text = String::new();
+    // 받침이 있는 글자, 받침이 다음 글자로 넘어가는 글자, 첫소리만 되는 된소리.
+    let typed = ["rks", "dk", "Ek"].map(|syllable| syllable.repeat(6)).concat();
+    for key in typed.chars() {
+        let out = s.handle(Key::Char(key), &mut b);
+        assert!(out.consumed);
+        text.push_str(&out.commit);
+    }
+    text.push_str(&s.commit_all(&mut b).commit);
+    assert_eq!(text, "간간간간간간아아아아아아따따따따따따");
 }

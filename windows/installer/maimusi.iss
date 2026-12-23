@@ -120,6 +120,17 @@ begin
   Result := (not FileExists(Path)) or DeleteFile(Path);
 end;
 
+// regsvr32 runs silently, so its failure shows only here: the COM class
+// (CLSID_MaimusiTextService in tip/dllmain.cpp) must name the DLL just installed.
+function Registered(RootKey: Integer; const Dll: String): Boolean;
+var
+  Path: String;
+begin
+  Result := RegQueryStringValue(RootKey,
+    'SOFTWARE\Classes\CLSID\{1A36DDCD-E1AE-4B54-AAF1-EF5418F4B25B}\InprocServer32', '', Path) and
+    (Pos(Lowercase('\{#Version}.{#Build}\' + Dll), Lowercase(Path)) > 0);
+end;
+
 // Remove folders of earlier versions (their DLLs are no longer registered).
 // Applications started before the update keep using the old text service
 // DLL, which needs its engine, model and font next to it: a folder whose DLL
@@ -130,6 +141,15 @@ var
   Base, Dir: String;
 begin
   if CurStep <> ssPostInstall then Exit;
+  if IsArm64 then Dir := 'arm64' else Dir := 'x64';
+  if not (Registered(HKLM64, Dir + '\MaimusiTIP.dll') and Registered(HKLM32, 'x86\MaimusiTIP.dll')) then
+  begin
+    // Nothing is removed, so running the installer again can still repair it.
+    SuppressibleMsgBox('파일은 설치했지만 입력기를 Windows에 등록하지 못했습니다.' + #13#10#13#10 +
+      'PC를 다시 시작한 뒤 설치 프로그램을 다시 실행해 주세요. 보안 프로그램이 막고 있을 수도 있습니다.',
+      mbError, MB_OK, IDOK);
+    Exit;
+  end;
   Base := ExpandConstant('{app}');
   if FindFirst(Base + '\*', FindRec) then
   try

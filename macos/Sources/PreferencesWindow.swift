@@ -57,7 +57,8 @@ private final class PreferencesModel: ObservableObject {
     @Published var syncStatus = ""
     @Published var wordbookMessage = ""
     @Published var downloadedFontBytes = 0
-    @Published var newWord = ""
+    @Published var newWord = "" { didSet { if newWord != oldValue { wordMessage = "" } } }
+    @Published var wordMessage = ""
     @Published var candidateTextSize: String { didSet { s.set(candidateTextSize, for: "candidateTextSize") } }
     @Published var fontAutoDownload: Bool {
         didSet {
@@ -98,7 +99,13 @@ private final class PreferencesModel: ObservableObject {
     }
 
     func addWord() {
-        if s.addWords([newWord]) { newWord = "" }
+        let word = newWord.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        if s.addWords([word]) {
+            newWord = ""
+        } else {
+            wordMessage = s.userWords.contains(word) ? "이미 등록한 단어입니다."
+                : "띄어쓰기 없는 한글·영문·숫자 2~40자만 등록할 수 있습니다."
+        }
     }
 
     func removeWord(_ word: String) { s.removeWord(word) }
@@ -141,6 +148,10 @@ private final class PreferencesModel: ObservableObject {
         do {
             let added = try Wordbook.importFile(url)
             wordbookMessage = "단어 \(added.words)개, 띄어쓰기 \(added.boundaries)개를 더했습니다."
+        } catch Wordbook.ReadError.tooMany {
+            wordbookMessage = "단어 \(Settings.maxWords)개, 띄어쓰기 \(Settings.maxLearned)개를 넘어 가져오지 않았습니다."
+        } catch Wordbook.ReadError.newerVersion {
+            wordbookMessage = "더 새로운 매무시에서 만든 단어장입니다. 매무시를 업데이트해 주세요."
         } catch {
             wordbookMessage = "매무시 단어장 파일이 아닙니다."
         }
@@ -228,7 +239,11 @@ private final class PreferencesModel: ObservableObject {
             self?.reloadUpdateStatus()
         }
         observer = NotificationCenter.default.addObserver(forName: Settings.didChange, object: nil, queue: .main) { [weak self] _ in
-            self?.reloadLists()
+            guard let self else { return }
+            self.reloadLists()
+            // 입력 메뉴에서도 바꿀 수 있는 것들.
+            if self.engine != self.s.engine { self.engine = self.s.engine }
+            if self.convertOnSpace != self.s.bool("convertOnSpace") { self.convertOnSpace = self.s.bool("convertOnSpace") }
         }
     }
 
@@ -326,8 +341,7 @@ private struct PreferencesView: View {
                     TextField("단어", text: $m.newWord, prompt: Text("예: 찰떡엔진"))
                         .onSubmit { m.addWord() }
                     Button("추가") { m.addWord() }
-                        .disabled(m.newWord.trimmingCharacters(in: .whitespaces).count < 2
-                                  || m.newWord.contains(" "))
+                        .disabled(m.newWord.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 Text("등록한 단어 안에는 띄어쓰기를 넣지 않습니다. 단어 뒤에 붙는 조사는 그대로 붙여 씁니다.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -507,8 +521,15 @@ private struct SpacingPreview: View {
             // 설정값이 저장되고 나서 계산한다(같은 실행 주기에 바뀐 값이 아직 안 들어갔을 수 있다).
             try? await Task.sleep(nanoseconds: 60_000_000)
             let rules = Settings.shared.spacingRules
-            let spaced = await Task.detached { EngineHub.shared.preview(input, rules: rules) }.value
-            if !Task.isCancelled { result = spaced }
+            // 엔진이 아직 뜨는 중이면 준비될 때까지 잠시 다시 묻는다.
+            for _ in 0..<30 {
+                let spaced = await Task.detached { EngineHub.shared.preview(input, rules: rules) }.value
+                if Task.isCancelled { return }
+                result = spaced
+                if spaced != nil || Settings.shared.engine != .kiwi { return }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if Task.isCancelled { return }
+            }
         }
     }
 }

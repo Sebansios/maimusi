@@ -42,7 +42,10 @@ public:
     Settings();
 
     // Loads the file; missing or unreadable files leave the defaults.
-    void load();
+    // Reads the file. False, with the current values kept, when it exists but
+    // cannot be read or parsed. `setAsideBroken`: rename an unparsable file to
+    // settings.json.<time>.bad and start from the defaults instead.
+    bool load(bool setAsideBroken = false);
     // Writes under the settings mutex. Returns false if the file could not be written.
     bool save() const;
     // Reload, apply `edit`, save, all under the settings mutex (for concurrent writers).
@@ -76,7 +79,10 @@ public:
 
     std::vector<std::string> userWords() const;
     std::vector<LearnedBoundary> learned() const;
-    // Words of 2–40 characters without spaces; returns the ones newly added.
+    // A word the engine can use (_WORD in engine/hangul_ime/spacing_preferences.py): 2–40 Hangul
+    // syllables, Latin letters and digits, with -·’' only inside.
+    static bool usableWord(const std::string &word);
+    // Adds usable words; returns the ones newly added.
     std::vector<std::string> insertWords(const std::vector<std::string> &words);
     bool addWords(const std::vector<std::string> &words) { return !insertWords(words).empty(); }
     void removeWord(const std::string &word);
@@ -126,14 +132,18 @@ public:
     ~SettingsLock();
     SettingsLock(const SettingsLock &) = delete;
     SettingsLock &operator=(const SettingsLock &) = delete;
+    // False when another process held the lock for the whole wait.
+    bool held() const { return held_; }
 
 private:
     void *mutex_;
+    bool held_ = true;
 };
 
 template <class F> bool Settings::update(F edit) {
     SettingsLock lock;
-    load();
+    // Never save over a file that could not be read: that would erase the wordbook.
+    if (!lock.held() || !load(true)) return false;
     edit(*this);
     return lockedSave();
 }

@@ -11,7 +11,7 @@
 | `engine/` | Python 찰떡 엔진·후보 변환·회귀 시험 |
 | `macos/` | InputMethodKit 어댑터·설정·macOS 빌드 |
 | `windows/` | TSF 어댑터·설정·Windows 빌드 |
-| `linux/` | Linux 어댑터 설계와 구현 예정 범위 |
+| `linux/` | 실험 IBus 어댑터와 격리 시험 |
 | `packaging/` | 공통 제품 정보와 플랫폼별 설치 리소스 |
 | `tools/` | 버전·검증·데이터 변환·공개 소스 검사 |
 | `models/` | 모델 준비 안내. 제한된 모델 파일은 포함하지 않음 |

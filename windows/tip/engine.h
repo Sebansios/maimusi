@@ -64,6 +64,7 @@ public:
     // A file of this version, or of the currently installed one when an
     // update replaced this version's folder; empty when neither has it.
     std::wstring locate(const std::wstring &relative);
+    std::wstring locateEngine();
 
 private:
     EngineHub();

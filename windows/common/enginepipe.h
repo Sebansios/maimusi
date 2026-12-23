@@ -39,6 +39,8 @@ public:
     bool open(const std::wstring &name);
     void close();
     bool isOpen() const { return pipe_ != INVALID_HANDLE_VALUE; }
+    // Open, and the server still holds its end (it leaves after idling).
+    bool alive() const { return isOpen() && PeekNamedPipe(pipe_, nullptr, 0, nullptr, nullptr, nullptr); }
     // Sends one request and waits for its reply. Returns the reply's "ok";
     // `reply` holds whatever reply arrived. A timeout or error closes the
     // connection so a late reply can never be taken for the next request.

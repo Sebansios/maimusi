@@ -42,9 +42,16 @@ class Service:
         self.hanja_gloss = False
         self._transformer = None
 
+    def warm(self):
+        """Load the candidate tables with fixed public text before accepting input.
+
+        Loading takes about as long as a front end waits for one reply, so a
+        cold first lookup would time out and show no candidates.
+        """
+        self.handle({"op": "candidates", "word": "학교"})
+
     @property
     def transformer(self):
-        # Emoji/Hanja/unit/date tables load on first use, not at start-up.
         if self._transformer is None:
             from .advanced_transform import default_word_transformer
             kiwi = self.spacer.kiwi
@@ -71,7 +78,7 @@ class Service:
         if op == "configure":
             from .spacing_preferences import SpacingPreferences
             if "spacing" in request:
-                self.preferences = SpacingPreferences.from_dict(request["spacing"])
+                self.preferences = SpacingPreferences.from_host(request["spacing"])
             forms = request.get("hanja_forms", self.hanja_forms)
             if forms not in ("education", "ks"):
                 raise ValueError("hanja_forms")
@@ -115,7 +122,7 @@ class Service:
             if "spacing" in request:
                 # 설정 창 예문: 저장하지 않고 이 요청에만 쓴다.
                 from .spacing_preferences import SpacingPreferences
-                preferences = SpacingPreferences.from_dict(request["spacing"])
+                preferences = SpacingPreferences.from_host(request["spacing"])
             return {"text": self.spacer.space(text, preferences)}
         if op == "candidates":
             word = request.get("word")
@@ -136,7 +143,8 @@ def main(argv=None):
             stream.reconfigure(encoding=encoding)
     try:
         service = Service()
-    except Exception as exc:  # model missing or broken
+        service.warm()
+    except Exception as exc:  # model or data missing or broken
         _reply({"op": "ready", "ok": False, "error": type(exc).__name__})
         return 1
     _reply({"op": "ready", "ok": True, "version": __version__, "engine_version": __engine_version__, "engine": "kiwi",

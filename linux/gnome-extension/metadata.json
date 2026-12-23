@@ -1,0 +1,7 @@
+{
+  "uuid": "maimusi@sebansios.com",
+  "name": "매무시 후보창",
+  "description": "GNOME에서 매무시 후보창의 모양과 어절 경계 조정 기능을 적용합니다.",
+  "shell-version": ["46", "48", "49"],
+  "url": "https://sebansios.com/maimusi"
+}

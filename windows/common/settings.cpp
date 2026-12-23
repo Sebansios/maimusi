@@ -106,14 +106,6 @@ bool oneOf(const std::string &v, std::initializer_list<const char *> allowed) {
     return false;
 }
 
-// Number of Unicode scalar values in a UTF-8 string.
-size_t charCount(const std::string &s) {
-    size_t n = 0;
-    for (unsigned char c : s)
-        if ((c & 0xC0) != 0x80) ++n;
-    return n;
-}
-
 std::string trimSpaces(const std::string &s) {
     size_t b = s.find_first_not_of(" \t"), e = s.find_last_not_of(" \t");
     return b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
@@ -167,12 +159,14 @@ std::wstring readShared(HKEY root, const wchar_t *subkey) {
 }  // namespace
 
 SettingsLock::SettingsLock() : mutex_(CreateMutexW(nullptr, FALSE, L"Local\\Maimusi.Settings")) {
-    if (mutex_) WaitForSingleObject(mutex_, 5000);
+    // Without a mutex (an elevated process owns it) saving goes on as before;
+    // the file itself is replaced in one step.
+    if (mutex_) held_ = WaitForSingleObject(mutex_, 5000) != WAIT_TIMEOUT;
 }
 
 SettingsLock::~SettingsLock() {
     if (mutex_) {
-        ReleaseMutex(mutex_);
+        if (held_) ReleaseMutex(mutex_);
         CloseHandle(mutex_);
     }
 }
@@ -207,24 +201,44 @@ unsigned long long Settings::fileStamp() {
             data.ftLastWriteTime.dwLowDateTime) ^ data.nFileSizeLow;
 }
 
-void Settings::load() {
-    values_ = Json::object();
+bool Settings::load(bool setAsideBroken) {
     std::wstring p = path();
-    if (p.empty()) return;
-    HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return;
-    LARGE_INTEGER size;
+    if (p.empty()) return false;
+    HANDLE f = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt) Sleep(20);  // briefly held by a virus scanner or a backup
+        f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) break;
+        DWORD error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+            values_ = Json::object();
+            return true;
+        }
+    }
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
     std::string text;
-    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < (16 << 20)) {
+    DWORD read = 0;
+    bool ok = GetFileSizeEx(f, &size) && size.QuadPart < (16 << 20);
+    if (ok) {
         text.resize(static_cast<size_t>(size.QuadPart));
-        DWORD read = 0;
-        if (!ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &read, nullptr)) read = 0;
-        text.resize(read);
+        ok = text.empty() || (ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &read, nullptr) && read == text.size());
     }
     CloseHandle(f);
+    if (!ok) return false;
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);  // saved by an editor
     Json parsed;
-    if (Json::parse(text, parsed) && parsed.isObject()) values_ = std::move(parsed);
+    if (Json::parse(text, parsed) && parsed.isObject()) {
+        values_ = std::move(parsed);
+        return true;
+    }
+    if (!setAsideBroken) return false;
+    // Not readable as settings: keep the file for repair and start over.
+    std::wstring aside = p + L"." + std::to_wstring(static_cast<long long>(nowSeconds())) + L".bad";
+    if (!MoveFileExW(p.c_str(), aside.c_str(), 0)) return false;
+    values_ = Json::object();
+    return true;
 }
 
 bool Settings::save() const {
@@ -303,8 +317,7 @@ unsigned long long Settings::sharedStamp() {
 void Settings::syncShared() {
     SettingsLock lock;
     Settings s;
-    s.load();
-    s.writeShared();
+    if (lock.held() && s.load()) s.writeShared();
 }
 
 void Settings::removeShared() { RegDeleteKeyW(HKEY_CURRENT_USER, kSharedKey); }
@@ -348,12 +361,22 @@ std::vector<LearnedBoundary> Settings::learned() const {
     return out;
 }
 
+bool Settings::usableWord(const std::string &word) {
+    std::wstring w = widen(word);
+    if (w.size() < 2 || w.size() > 40) return false;
+    auto letter = [](wchar_t c) {
+        return (c >= 0xAC00 && c <= 0xD7A3) || (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z');
+    };
+    return letter(w.front()) && letter(w.back()) && std::all_of(w.begin(), w.end(), [&](wchar_t c) {
+        return letter(c) || c == L'-' || c == 0xB7 || c == 0x2019 || c == L'\'';
+    });
+}
+
 std::vector<std::string> Settings::insertWords(const std::vector<std::string> &words) {
     std::vector<std::string> list = userWords(), added;
     for (const std::string &raw : words) {
         std::string word = trimSpaces(raw);
-        size_t n = charCount(word);
-        if (n < 2 || n > 40 || word.find(' ') != std::string::npos) continue;
+        if (!usableWord(word)) continue;
         if (std::find(list.begin(), list.end(), word) != list.end()) continue;
         list.push_back(word);
         added.push_back(word);

@@ -99,15 +99,22 @@ final class Settings {
         (defaults.array(forKey: "learnedBoundaries") as? [[String: String]]) ?? []
     }
 
-    /// 단어 안에는 띄어쓰기를 넣지 않는다. 띄어 쓴 말이나 한 글자는 받지 않는다.
+    /// 엔진이 쓸 수 있는 낱말(engine/hangul_ime/spacing_preferences.py의 _WORD와 같다): 한글·영문·숫자로
+    /// 시작하고 끝나며 사이에 -·’' 만 들어가는 2–40자. 띄어 쓴 말이나 한 글자, 한자·자모는 받지 않는다.
+    static func usableWord(_ word: String) -> Bool {
+        (2...40).contains(word.unicodeScalars.count)
+            && word.range(of: #"\A[가-힣A-Za-z0-9](?:[가-힣A-Za-z0-9\-·’']*[가-힣A-Za-z0-9])?\z"#, options: .regularExpression) != nil
+    }
+
     @discardableResult func addWords(_ words: [String]) -> Bool { !insertWords(words).isEmpty }
 
     /// 새로 더한 단어만 돌려준다.
     private func insertWords(_ words: [String]) -> [String] {
         var list = userWords
         var added: [String] = []
-        for word in words.map({ $0.trimmingCharacters(in: .whitespaces) })
-        where word.count >= 2 && word.count <= 40 && !word.contains(" ") && !list.contains(word) {
+        // 다른 앱에서 붙여 넣은 한글은 자모로 풀려 있을 수 있어 완성형으로 모은다.
+        for word in words.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping })
+        where Settings.usableWord(word) && !list.contains(word) {
             list.append(word)
             added.append(word)
         }

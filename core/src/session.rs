@@ -299,7 +299,7 @@ fn jamo_width_variant(s: &str) -> Option<(String, &'static str)> {
 fn candidate_list(source: &str, backend: &mut dyn Backend) -> (Vec<String>, Vec<String>) {
     let mut list = vec![source.to_string()];
     let mut notes = vec![String::new()];
-    let mut add = |text: String, note: &str, list: &mut Vec<String>, notes: &mut Vec<String>| {
+    let add = |text: String, note: &str, list: &mut Vec<String>, notes: &mut Vec<String>| {
         if !text.is_empty() && !text.contains('\n') && !list.contains(&text) {
             list.push(text);
             notes.push(note.to_string());
@@ -464,7 +464,11 @@ impl Session {
                     buf.push(ch);
                 }
                 if buf.chars().count() >= self.options.max_buffer {
+                    // 완성된 글자만 확정한다. 조합 중인 글자까지 내보내면 「간」이
+                    // 「ㄱㅏㄴ」으로 갈라진다.
+                    let composer = std::mem::take(composer);
                     let commit = self.implicit_commit(backend);
+                    self.state = State::Composing { buf: String::new(), composer };
                     return self.output(true, commit);
                 }
                 self.output(true, String::new())
@@ -553,6 +557,8 @@ impl Session {
                 if let Some(word) = conv.words.last_mut() { word.push(ch); }
                 if let Some(source) = conv.sources.last_mut() { source.push(ch); }
                 conv.original.push(ch);
+                // 제안에도 붙여야 고친 경계를 확정할 때 글자가 같아 학습으로 이어진다.
+                conv.proposed.push(ch);
                 self.output(true, String::new())
             }
             Key::Char(_) => {

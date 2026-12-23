@@ -67,6 +67,7 @@ bool CandidateWindow::ensureWindow() {
 
 void CandidateWindow::show(const cand::Theme &theme, const cand::Content &content) {
     if (!ensureWindow()) return;
+    suspended_ = false;
     // Scale for the monitor under the composition when this application is
     // per-monitor aware; otherwise the system scales the window for us.
     HMONITOR monitor = MonitorFromRect(&anchor_, MONITOR_DEFAULTTONEAREST);
@@ -98,7 +99,8 @@ void CandidateWindow::show(const cand::Theme &theme, const cand::Content &conten
     int gap = MulDiv(4, dpi_, 96);
     int x = anchor_.left, y = anchor_.bottom + gap;
     if (y + panelH > work.bottom) y = anchor_.top - panelH - gap;
-    x = std::min<int>(std::max<int>(x, work.left), work.right - panelW);
+    // A panel wider than the screen keeps its left side, where the candidates are.
+    x = std::max<int>(std::min<int>(x, work.right - panelW), work.left);
     y = std::max<int>(y, work.top);
     origin_ = {x - margin, y - margin};
     pixels_ = {w, h};
@@ -147,7 +149,19 @@ void CandidateWindow::render() {
 }
 
 void CandidateWindow::hide() {
+    suspended_ = false;
     if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
+}
+
+void CandidateWindow::suspend() {
+    bool visible = hwnd_ && IsWindowVisible(hwnd_);
+    hide();
+    suspended_ = visible;
+}
+
+void CandidateWindow::resume() {
+    if (suspended_ && hwnd_) ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    suspended_ = false;
 }
 
 int CandidateWindow::hitAt(LPARAM lParam) const {

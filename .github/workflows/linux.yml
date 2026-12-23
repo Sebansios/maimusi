@@ -1,0 +1,65 @@
+name: Linux package checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'linux/**'
+      - 'packaging/linux/**'
+      - 'core/**'
+      - 'engine/**'
+      - '.github/workflows/linux.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:13
+            format: deb
+          - image: fedora:43
+            format: rpm
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install build prerequisites
+        shell: bash
+        run: |
+          if [ '${{ matrix.format }}' = deb ]; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y git ca-certificates cargo dpkg-dev python3-pip python3-setuptools python3-wheel python3-cryptography fontconfig ibus ibus-gtk3 python3-gi gir1.2-ibus-1.0 gir1.2-gtk-3.0 dbus-x11 xvfb xauth xdotool x11-xkb-utils passwd
+          else
+            dnf install -y git ca-certificates cargo python3-pip python3-setuptools python3-wheel python3-cryptography fontconfig rpm-build ibus ibus-gtk3 python3-gobject gtk3 dbus-daemon xorg-x11-server-Xvfb xauth xdotool setxkbmap shadow-utils
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Prepare wheels and build
+        shell: bash
+        run: |
+          mkdir -p linux/build/wheelhouse
+          python3 -m pip wheel --no-build-isolation -w "$PWD/linux/build/wheelhouse" -r packaging/linux/requirements.txt
+          FONTS=none WHEELHOUSE="$PWD/linux/build/wheelhouse" linux/package.sh '${{ matrix.format }}'
+      - name: Install and remove in the container
+        shell: bash
+        run: |
+          if [ '${{ matrix.format }}' = deb ]; then
+            apt-get install -y ./linux/build/package-deb/*.deb
+            dpkg -s maimusi
+          else
+            dnf install -y ./linux/build/package-rpm/rpmbuild/RPMS/*/*.rpm
+            rpm -qi maimusi
+          fi
+          test -f /usr/share/ibus/component/maimusi.xml
+          test -x /usr/lib/maimusi/maimusi-preferences
+          test -f /usr/share/applications/maimusi-preferences.desktop
+          export PYTHONDONTWRITEBYTECODE=1
+          /usr/lib/maimusi/kiwi-python -c 'from kiwipiepy import Kiwi; assert Kiwi().tokenize("안녕하세요")'
+          MAIMUSI_CORE=/usr/lib/maimusi/libhangul_core.so xvfb-run -a python3 -m unittest discover -s linux/tests
+          useradd -M maimusi-test
+          su -s /bin/sh maimusi-test -c "$PWD/packaging/linux/installed-gtk-smoke.sh"
+          if [ '${{ matrix.format }}' = deb ]; then
+            apt-get remove -y maimusi
+          else
+            dnf remove -y maimusi
+          fi
+          test ! -e /usr/share/ibus/component/maimusi.xml

@@ -77,14 +77,15 @@ lsbom "$STAGE/raw.bom" | awk -F'\t' 'BEGIN{OFS="\t"} {$3="0/80"; print}' > "$STA
 mkbom -i "$STAGE/bom.txt" "$C/Bom"
 files=$(find "$STAGE/root" | wc -l | tr -d ' ')
 kbytes=$(du -sk "$STAGE/root" | cut -f1)
+# <bundle-version/> stays empty: listing the bundle there makes Installer skip
+# the payload when a newer copy is on disk, and preinstall has just removed that
+# copy, so going back to an older version would leave no input method at all.
 cat > "$C/PackageInfo" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <pkg-info overwrite-permissions="true" relocatable="false" identifier="$BUNDLE_ID.pkg" postinstall-action="none" version="$VERSION" format-version="2" install-location="/Library/Input Methods" auth="root">
     <payload numberOfFiles="$files" installKBytes="$kbytes"/>
     <bundle path="./$APP_BUNDLE" id="$BUNDLE_ID" CFBundleShortVersionString="$VERSION" CFBundleVersion="$BUILD"/>
-    <bundle-version>
-        <bundle id="$BUNDLE_ID"/>
-    </bundle-version>
+    <bundle-version/>
     <upgrade-bundle>
         <bundle id="$BUNDLE_ID"/>
     </upgrade-bundle>

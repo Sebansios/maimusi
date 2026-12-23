@@ -312,6 +312,8 @@ template <class F> void change(F edit) {
     loadControls();
 }
 
+void showWordbookMessage(const std::wstring &text);
+
 void addWord() {
     wchar_t buf[256];
     GetDlgItemTextW(g_window, kWordEdit, buf, 256);
@@ -321,6 +323,11 @@ void addWord() {
     if (added) {
         SetDlgItemTextW(g_window, kWordEdit, L"");
         scheduleSync();
+    } else if (!word.empty()) {
+        std::vector<std::string> words = g_settings.userWords();
+        showWordbookMessage(std::find(words.begin(), words.end(), word) != words.end()
+                                ? L"이미 등록한 단어입니다."
+                                : L"띄어쓰기 없는 한글·영문·숫자 2–40자만 등록할 수 있습니다.");
     }
 }
 
@@ -549,8 +556,9 @@ void importWordbook() {
     std::wstring file = pickFile(false);
     if (file.empty()) return;
     int words = 0, boundaries = 0;
-    if (!wordbook::importFrom(file, words, boundaries)) {
-        showWordbookMessage(L"매무시 단어장 파일이 아닙니다.");
+    std::string error;
+    if (!wordbook::importFrom(file, words, boundaries, &error)) {
+        showWordbookMessage(widen(error));
         return;
     }
     reload();
@@ -994,9 +1002,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             HWND list = GetDlgItem(hwnd, kWordList);
             int sel = ListBox_GetCurSel(list);
             if (sel >= 0) {
-                wchar_t buf[256];
-                ListBox_GetText(list, sel, buf);
-                std::string word = narrow(buf);
+                // An edited settings file can hold a word of any length.
+                std::wstring text(static_cast<size_t>(std::max(0, ListBox_GetTextLen(list, sel))) + 1, L'\0');
+                ListBox_GetText(list, sel, text.data());
+                std::string word = narrow(text.c_str());
                 change([&](Settings &s) { s.removeWord(word); });
                 scheduleSync();
             }
@@ -1086,6 +1095,13 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_DPICHANGED: {
         auto *rc = reinterpret_cast<RECT *>(lParam);
         SetWindowPos(hwnd, nullptr, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top, SWP_NOZORDER);
+        if (g_dpi != HIWORD(wParam)) {
+            HFONT old[] = {g_font, g_bold, g_small};
+            g_dpi = HIWORD(wParam);
+            makeFonts();
+            rebuild();
+            for (HFONT font : old) DeleteObject(font);
+        }
         return 0;
     }
     case WM_DESTROY:

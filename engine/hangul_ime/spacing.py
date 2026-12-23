@@ -141,23 +141,3 @@ class MorphViterbiSpacer(Spacer):
             raw, cut, nocut, self.model,
             extra_token=lambda tok: wt * ts(tok, noun, stem),
         )
-
-
-class NeuralSpacer(Spacer):
-    """생산용 고정확도 백엔드 (설계 자리표시자).
-
-    DESIGN.md의 학습 파이프라인으로 만든 양자화 모델(ONNX)을 로드해 경계 점수를
-    내고, 위 viterbi_decode를 그대로 재사용한다. 본 프로토타입 세션에서는
-    런타임/모델 파일이 없으므로 미구현이다. Rust 코어에서는 `tract` 추론으로
-    대체된다(의존성 없는 순수 Rust ONNX 실행기).
-    """
-
-    def __init__(self, model_path: str):
-        self.model_path = model_path
-        raise NotImplementedError(
-            "NeuralSpacer는 학습된 모델이 필요합니다. "
-            "core/scripts/train_neural.py 및 docs/DESIGN.md 참고."
-        )
-
-    def space(self, text: str) -> str:  # pragma: no cover
-        raise NotImplementedError
