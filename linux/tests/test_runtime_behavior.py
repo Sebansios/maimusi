@@ -49,7 +49,7 @@ class RuntimeBehavior(unittest.TestCase):
             self.assertTrue(obj.settings['convertOnSpace'])
 
     def test_content_type_blocks_password_and_private(self):
-        obj = SimpleNamespace(private=False, session=MagicMock(), display=MagicMock())
+        obj = SimpleNamespace(private=False, session=MagicMock(), display=MagicMock(), update_mode=MagicMock(), right_alt=None)
         adapter.Engine.do_set_content_type(obj, adapter.IBus.InputPurpose.PASSWORD, 0)
         self.assertTrue(obj.private)
         obj.session.take_learning.assert_called_once()
@@ -141,7 +141,10 @@ class RuntimeBehavior(unittest.TestCase):
         seen = []
         obj = SimpleNamespace(session=session, settings=None, private=False, korean=True, preedit='', converting=False,
                               refresh_settings=lambda: None, edit_surrounding_selection=MagicMock(return_value=False),
-                              seen=seen)
+                              seen=seen, right_alt=None, mode_shown=None, update_property=MagicMock(),
+                              mode_property=adapter.Engine.mode_property)
+        obj.toggle_mode = lambda: adapter.Engine.toggle_mode(obj)
+        obj.update_mode = lambda: adapter.Engine.update_mode(obj)
         def display(out):
             obj.preedit = (out.preedit or b'').decode()
             seen.append(((out.commit or b'').decode(), obj.preedit))
@@ -198,6 +201,81 @@ class RuntimeBehavior(unittest.TestCase):
         finally:
             session.close()
 
+    def test_right_alt_alone_switches_on_release(self):
+        M, K = adapter.IBus.ModifierType, adapter.IBus
+        session = adapter.Session(MagicMock(request=MagicMock(return_value=None)))
+        try:
+            obj = self.key_target(session, settings=self.store.load())
+            for letter in (K.KEY_r, K.KEY_k): self.press(obj, letter)
+            self.assertTrue(self.press(obj, K.KEY_Alt_R))
+            self.assertTrue(obj.korean)
+            # Fast typing releases the last letter while Right Alt is down.
+            self.assertFalse(self.press(obj, K.KEY_k, M.RELEASE_MASK | M.MOD1_MASK))
+            self.assertTrue(self.press(obj, K.KEY_Alt_R, M.RELEASE_MASK | M.MOD1_MASK))
+            self.assertFalse(obj.korean)
+            self.assertEqual(obj.seen[-1], ('가', ''))
+            self.assertFalse(self.press(obj, K.KEY_r))
+            self.press(obj, K.KEY_Alt_R); self.press(obj, K.KEY_Alt_R, M.RELEASE_MASK | M.MOD1_MASK)
+            self.assertTrue(obj.korean)
+        finally:
+            session.close()
+
+    def test_right_alt_stays_a_modifier_in_shortcuts(self):
+        M, K = adapter.IBus.ModifierType, adapter.IBus
+        session = adapter.Session(MagicMock(request=MagicMock(return_value=None)))
+        release = M.RELEASE_MASK | M.MOD1_MASK
+        try:
+            obj = self.key_target(session, settings=self.store.load())
+            self.press(obj, K.KEY_Alt_R)
+            self.assertFalse(self.press(obj, K.KEY_f, M.MOD1_MASK))
+            self.assertTrue(self.press(obj, K.KEY_Alt_R, release))
+            self.assertTrue(obj.korean)
+            # A click resets the input context.
+            self.press(obj, K.KEY_Alt_R); adapter.Engine.do_reset(obj); self.press(obj, K.KEY_Alt_R, release)
+            self.assertTrue(obj.korean)
+            # Alt+Tab moves the focus before the release arrives.
+            obj.panel_theme_cache = obj.candidate_window = None
+            self.press(obj, K.KEY_Alt_R); adapter.Engine.do_focus_out(obj)
+            self.assertFalse(self.press(obj, K.KEY_Alt_R, release))
+            self.assertTrue(obj.korean)
+            for state in (M.CONTROL_MASK, M.SHIFT_MASK, M.MOD1_MASK, M.MOD4_MASK):
+                self.assertFalse(self.press(obj, K.KEY_Alt_R, state))
+                self.assertFalse(self.press(obj, K.KEY_Alt_R, state | release))
+            self.assertFalse(self.press(obj, K.KEY_Alt_L)); self.assertFalse(self.press(obj, K.KEY_Alt_L, release))
+            obj.settings = dict(obj.settings, rightAltToggles=False)
+            self.assertFalse(self.press(obj, K.KEY_Alt_R)); self.assertFalse(self.press(obj, K.KEY_Alt_R, release))
+            self.assertTrue(obj.korean)
+        finally:
+            session.close()
+
+    def test_indicator_follows_mode_and_password_fields(self):
+        K = adapter.IBus
+        session = adapter.Session(MagicMock(request=MagicMock(return_value=None)))
+        def shown(): return obj.update_property.call_args.args[0].get_symbol().get_text()
+        try:
+            obj = self.key_target(session)
+            self.press(obj, K.KEY_Hangul)
+            self.assertEqual(shown(), 'A')
+            adapter.Engine.do_property_activate(obj, 'InputMode', 0)
+            self.assertEqual(shown(), '가')
+            self.assertEqual(obj.update_property.call_args.args[0].get_key(), 'InputMode')
+            count = obj.update_property.call_count
+            adapter.Engine.update_mode(obj)
+            self.assertEqual(obj.update_property.call_count, count)
+            adapter.Engine.do_set_content_type(obj, K.InputPurpose.PASSWORD, 0)
+            self.assertEqual(shown(), 'A')
+            adapter.Engine.do_property_activate(obj, 'InputMode', 0)
+            adapter.Engine.do_set_content_type(obj, K.InputPurpose.FREE_FORM, 0)
+            self.assertEqual(shown(), '가')
+            obj.register_properties = MagicMock()
+            obj.segment_property, obj.panel_theme_property = adapter.Engine.segment_property, adapter.Engine.panel_theme_property
+            obj.panel_theme_cache = None
+            adapter.Engine.register_menu(obj)
+            first = obj.register_properties.call_args.args[0].get(0)
+            self.assertEqual((first.get_key(), first.get_symbol().get_text(), first.get_visible()), ('InputMode', '가', True))
+        finally:
+            session.close()
+
     def test_text_is_committed_before_learning(self):
         order = []
         session = MagicMock()
@@ -239,6 +317,24 @@ class RuntimeBehavior(unittest.TestCase):
             check.side_effect = None; check.return_value = {'status': 'up_to_date'}
             services.check_update()
             self.assertGreater(self.store.load()['updateLastCheck'], 0)
+
+    def test_new_version_is_offered_unless_skipped(self):
+        import platform_services
+        class Now:
+            def __init__(self, target, daemon=None): self.target = target
+            def start(self): self.target()
+        found = {'status': 'available', 'version': '0.5.4', 'build': 40, 'notes': []}
+        with patch.object(adapter.threading, 'Thread', Now), \
+             patch.object(adapter, 'ROOT', Path(__file__).resolve().parents[2]), \
+             patch.object(adapter.GLib, 'idle_add', side_effect=lambda f, *a: f(*a)), \
+             patch.object(platform_services, 'check_update', return_value=found):
+            for skipped, offered in ((0, 1), (40, 0), (39, 1)):
+                notice = MagicMock()
+                self.store.update(lambda data: data.update(updateLastCheck=0, updateSkippedBuild=skipped))
+                adapter.BackgroundServices(self.store, notice).check_update()
+                self.assertEqual(notice.offer.call_count, offered, skipped)
+                self.assertEqual(self.store.load()['updateStatus'], 'available')
+            notice.offer.assert_called_with('0.5.4', 40)
 
     def test_light_model_executes_without_kiwi(self):
         directory = Path(self.tmp.name) / 'maimusi'

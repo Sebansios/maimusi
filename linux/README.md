@@ -1,8 +1,28 @@
-# Linux: IBus 실험 구현
+# Linux: IBus 입력기
 
 공용 Rust 세션과 Python Kiwi 엔진을 이용하는 IBus 어댑터입니다. Fcitx 5는
-지원하지 않습니다. 아직 Debian·Fedora 데스크톱 환경별 실기 검증을 마치지
-않았으므로 이 구현을 Linux 지원 완료로 간주하지 않습니다.
+지원하지 않습니다. 0.5.3(빌드 35)부터 Debian 13과 Fedora 43의 x86-64 패키지를 배포합니다.
+가상 머신의 X11과 GNOME Wayland에서 확인했으며, 물리 데스크톱과 KDE는 아직 확인하지
+못했습니다. 자세한 범위는 [기능 동등성 검토](../docs/LINUX_PARITY.md)에 있습니다.
+
+## 설치
+
+Debian 13:
+
+```sh
+curl -LO https://dl.sebansios.com/maimusi/linux/debian/13/x86_64/maimusi_0.5.3-35_amd64.deb
+sudo apt install ./maimusi_0.5.3-35_amd64.deb
+```
+
+Fedora 43:
+
+```sh
+curl -LO https://dl.sebansios.com/maimusi/linux/fedora/43/x86_64/maimusi-0.5.3-35.fc43.x86_64.rpm
+sudo dnf install ./maimusi-0.5.3-35.fc43.x86_64.rpm
+```
+
+로그아웃했다가 다시 로그인한 뒤 GNOME 설정의 키보드 › 입력 소스에서 「매무시」를 더합니다.
+패키지는 배포판의 Python 버전에 맞춰 만들므로 다른 배포판이나 버전은 지원하지 않습니다.
 
 ## 실행 계약
 
@@ -16,8 +36,6 @@ IBus 컴포넌트는 `/usr/share/ibus/component/maimusi.xml`, 실행 파일과
 입력 전체를 기록하지 않습니다. 설정·등록 단어·직접 고친 경계는
 `$XDG_CONFIG_HOME/maimusi/settings.json`(기본 `~/.config/maimusi/settings.json`)에
 저장합니다. 설정 프로그램과 입력기가 같은 파일을 잠금·원자 교체로 공유합니다.
-설정 화면·후보창·단어장·서비스는 현재 통합 검증 중이며,
-[기능 동등성 검토](../docs/LINUX_PARITY.md)를 모두 통과하기 전에는 정식 배포하지 않습니다.
 헬퍼 준비 중이거나 실패하면 입력을 그대로
 유지하고 후보는 공용 코어가 제공하는 항목으로 대체합니다. 헬퍼 요청은 최대 2초를
 기다리며 실패 시 프로세스를 정리하고 재시작을 시도합니다. 이 시간 동안 입력이
@@ -85,6 +103,12 @@ Editor가 있으면 저장 파일도 확인합니다. PyQt5가 설치된 Python�
 `linux/build/desktop-evidence/`에 남습니다. 이 시험은 X11 격리 환경이며
 Wayland는 위의 별도 시험을 사용합니다. 매무시는 IBus가 전달한 한/영 키로 한글·영문을 전환하며
 한자 키로 조합 중 후보를 엽니다. 키보드와 데스크톱이 해당 키를 전달하는 범위에 따릅니다.
+
+한/영 키가 오른쪽 Alt로 들어오는 노트북이 많고 Linux에는 이를 바꿔 주는 드라이버가 없어, 설정
+`rightAltToggles`(「오른쪽 Alt로도 한/영 전환」)를 Windows와 달리 기본으로 켭니다. 오른쪽 Alt만 눌렀다 뗄 때
+전환하고, 그 사이 다른 키나 클릭이 있으면 앱의 Alt 조합으로 둡니다. 전환에 쓰는 오른쪽 Alt 자체는 앱에
+전달하지 않습니다(Alt만 눌러도 메뉴가 열리는 앱이 많습니다). 상태는 IBus 속성 `InputMode`로 알리므로
+GNOME 상단 막대와 IBus 트레이가 `가`/`A`를 보입니다.
 
 Electron 시험은 별도로 준비한 실행 파일을 `MAIMUSI_ELECTRON_BINARY`로 지정합니다.
 기본값은 샌드박스를 유지합니다. 위 검증 환경에서 사용한 예외는

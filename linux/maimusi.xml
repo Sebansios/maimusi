@@ -10,7 +10,7 @@
   <engines><engine>
     <name>maimusi</name><longname>매무시</longname><description>Hangul input method with automatic spacing</description>
     <language>ko</language><license>All rights reserved</license><author>Maimusi</author>
-    <layout>us</layout><symbol>한</symbol>
+    <layout>us</layout><symbol>가</symbol><icon_prop_key>InputMode</icon_prop_key>
     <setup>/usr/lib/maimusi/maimusi-preferences</setup>
   </engine></engines>
 </component>

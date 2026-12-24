@@ -11,6 +11,91 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import GdkPixbuf, Gio, GLib, IBus
 
 
+def shell_state():
+    try:
+        return json.loads(Path(os.environ['TEST_SHELL_STATE']).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def wait_for(condition, what, seconds=8):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(0.1)
+    raise AssertionError(f'{what}: {shell_state()}')
+
+
+def shell_request(kind, value):
+    path = Path(os.environ['TEST_SHELL_STATE'] + kind)
+    part = path.with_name(path.name + '.part')
+    part.write_text(value, encoding='utf-8')
+    part.rename(path)
+
+
+def capture_shell(variable):
+    target = Path(os.environ[variable])
+    shell_request('.shot', str(target))
+    wait_for(target.is_file, 'No picture of the shell')
+
+
+def check_mode_switch(key):
+    result = Path(os.environ['TEST_RESULT'])
+    before = result.read_text(encoding='utf-8')
+    wait_for(lambda: shell_state().get('indicator') == '가', 'Indicator in Hangul mode')
+    key(0xffea)  # Right Alt alone
+    wait_for(lambda: shell_state().get('indicator') == 'A', 'Indicator in English mode')
+    capture_shell('TEST_INDICATOR_SCREENSHOT')
+    for character in 'rk':
+        key(ord(character))
+    # In a shortcut Right Alt stays a modifier: the app gets Alt+x, not x.
+    key(0xffea, True); key(ord('x')); key(0xffea, False)
+    key(0xffea)
+    wait_for(lambda: shell_state().get('indicator') == '가', 'Indicator back in Hangul mode')
+    for character in 'rk':
+        key(ord(character))
+    key(0xff0d)
+    wait_for(lambda: result.read_text(encoding='utf-8') == before + 'rk가', 'Text typed around Right Alt')
+    print('PASS Right Alt switches modes and the GNOME indicator follows')
+
+
+def check_update_notice():
+    # The shipped notice code against the real shell, without a published update.
+    code = '''
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from gi.repository import GLib
+from settings_store import SettingsStore
+from update_notice import UpdateNotice
+loop = GLib.MainLoop()
+def opened(token):
+    print('opened', bool(token), flush=True)
+    loop.quit()
+UpdateNotice(SettingsStore(), opened, lambda: 0).offer('0.5.4', 99)
+GLib.timeout_add_seconds(25, loop.quit)
+loop.run()
+time.sleep(0.5)
+'''
+    app = subprocess.Popen(['/usr/bin/python3', '-c', code, os.environ['TEST_RUNTIME']], stdout=subprocess.PIPE, text=True)
+    try:
+        expected = {'title': '매무시 0.5.4 판이 나왔습니다', 'body': '설정 › 업데이트에서 바뀐 점을 보고 받을 수 있습니다.',
+                    'actions': ['업데이트', '나중에', '이 버전 건너뛰기']}
+        wait_for(lambda: expected in shell_state().get('notices', []), 'New-version notice', 12)
+        time.sleep(0.6)
+        capture_shell('TEST_NOTICE_SCREENSHOT')
+        shell_request('.press', '업데이트')
+        # GNOME hands out a token to raise the window only for an installed application.
+        installed = Path('/usr/share/applications/maimusi-preferences.desktop').exists()
+        answer = app.communicate(timeout=15)[0].strip()
+        if answer != f'opened {installed}':
+            raise AssertionError(f'The update button did not reach the input method: {answer!r}')
+        print('PASS GNOME shows the new-version notice and its button opens the update page')
+    finally:
+        if app.poll() is None:
+            app.kill()
+
+
 def main():
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     destination = 'org.gnome.Mutter.RemoteDesktop'
@@ -22,8 +107,8 @@ def main():
         return bus.call_sync(destination, path, interface, method, arguments, None,
                              Gio.DBusCallFlags.NONE, 10000, None)
 
-    def key(keysym):
-        for pressed in (True, False):
+    def key(keysym, *only):
+        for pressed in only or (True, False):
             call('NotifyKeyboardKeysym', GLib.Variant('(ub)', (keysym, pressed)))
         time.sleep(0.09)
 
@@ -90,6 +175,8 @@ def main():
         else:
             raise AssertionError('Wayland GTK did not commit the selected candidate')
         print('PASS native GTK Wayland candidate, celadon theme and segment controls')
+        check_mode_switch(key)
+        check_update_notice()
     finally:
         if app.poll() is None:
             app.terminate()

@@ -61,6 +61,34 @@ class SettingsGuiTest(unittest.TestCase):
             self.assertEqual(store.load()['engine'], 'kiwi')
             window.destroy()
 
+    def test_update_page_shows_the_version_and_opens_the_package(self):
+        import platform_services
+        found = {'status': 'available', 'version': '0.5.4', 'build': 40, 'notes': ['첫째 줄'], 'release': object()}
+        def pump(done):
+            deadline = time.monotonic() + 3
+            while not done() and time.monotonic() < deadline:
+                while Gtk.events_pending(): Gtk.main_iteration()
+                time.sleep(.01)
+        with tempfile.TemporaryDirectory() as directory, patch.object(platform_services, 'check_update', return_value=found), \
+             patch.object(platform_services, 'download_update', return_value=Path(directory) / 'maimusi 1.deb'):
+            window = Preferences(store=SettingsStore(Path(directory) / 'settings.json'), updates=True)
+            window.show_all()
+            pump(lambda: window.download_button.get_sensitive())
+            self.assertEqual(window.notebook.get_current_page(), window.notebook.get_n_pages() - 1)
+            self.assertIn('0.5.4', window.update_label.get_text()); self.assertIn('첫째 줄', window.update_label.get_text())
+            self.assertFalse(window.install_button.get_sensitive())
+            window.refresh_update()
+            self.assertIn('0.5.4', window.update_label.get_text())
+            window.pick_path = lambda *_: directory
+            window.download_button.clicked()
+            pump(lambda: window.install_button.get_sensitive())
+            self.assertIn("sudo apt install '", window.update_label.get_text())
+            with patch('preferences.Gio.AppInfo.launch_default_for_uri') as launch:
+                window.install_button.clicked()
+                self.assertTrue(launch.call_args.args[0].endswith('maimusi%201.deb'))
+            window.destroy()
+            while Gtk.events_pending(): Gtk.main_iteration()
+
     def test_window_save_and_runtime_projection(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SettingsStore(Path(directory) / 'settings' / 'settings.json')
@@ -68,6 +96,9 @@ class SettingsGuiTest(unittest.TestCase):
             window.show_all()
             while Gtk.events_pending(): Gtk.main_iteration()
             self.assertEqual(window.notebook.get_current_page(), 1)
+            self.assertTrue(window.controls['rightAltToggles'].get_active())
+            window.controls['rightAltToggles'].set_active(False)
+            self.assertFalse(store.load()['rightAltToggles'])
             window.controls['convertOnSpace'].set_active(False)
             while Gtk.events_pending(): Gtk.main_iteration()
             self.assertEqual(session_options(store.load())['convert_on_space'], '0')

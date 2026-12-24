@@ -29,11 +29,22 @@ Windows 판은 아직 구현하지 않았습니다.
 설치 파일은 ad hoc 서명·공증 없음이라 Gatekeeper가 막을 수 있지만, 앱이 받은 파일에는 격리 속성
 (`com.apple.quarantine`)이 붙지 않아 설치 프로그램이 바로 연다. 그래서 출처 확인은 아래 서명이 맡는다.
 
+## Linux의 알림
+
+`linux/update_notice.py`가 데스크톱 알림 서비스(`org.freedesktop.Notifications`)로 알린다. 확인 주기는 하루 한 번,
+실패하면 3시간 뒤다. 알림은 키보드 초점을 가져가지 않으며, 타자가 4초 멈춘 뒤에 띄운다.
+
+- 「업데이트」 또는 알림 누르기: 설정 창의 업데이트 탭을 열어 버전과 바뀐 점을 불러온다. 받은 파일은
+  서명된 크기·SHA-256과 대조한 뒤 배포판의 설치 프로그램으로 열거나, 보여 주는 `apt`·`dnf` 명령으로 설치한다.
+- 「나중에」: 다음 날 확인할 때 다시 알린다.
+- 「이 버전 건너뛰기」: 그 빌드를 `updateSkippedBuild`에 적고 알리지 않는다. 더 높은 빌드는 알린다.
+- 알림에 단추가 없는 데스크톱을 위해 본문에 설정의 위치를 적는다.
+
 ## 형식
 
 ### Linux 대상 구분
 
-Linux 개발판의 서명 형식은 `platform: linux-deb` 또는 `linux-rpm`을 사용합니다.
+Linux판의 서명 형식은 `platform: linux-deb` 또는 `linux-rpm`을 사용합니다.
 `distribution: {"id": "ubuntu", "version": "24.04"}`처럼 `/etc/os-release`의
 배포판·버전을 정확히 기록하고 `architectures`에 `x86_64` 또는 `aarch64` 하나를
 지정합니다. 패키지의 Python minor ABI도 `python_abi: "3.12"`처럼 서명된 필드로
@@ -46,8 +57,7 @@ ABI를 가진 패키지가 들어갈 수 있으므로 배포판별 파일을 같
 서명 도구에는 `--distribution-id`, `--distribution-version`, `--arch`, `--python-abi`를 지정합니다.
 Linux 패키지 확장자와 최대 크기도 서명 검증 시 확인합니다.
 
-이는 형식·도구 준비이며 Linux 업데이트가 공개됐다는 뜻이 아닙니다. 실제 출시와
-업데이트 게시에는 [Linux 기능 동등성 검토](LINUX_PARITY.md)와 사용자 검토가 필요합니다.
+0.5.3(빌드 35)부터 Debian 13과 Fedora 43의 x86_64 업데이트 정보를 이 경로에 올립니다.
 
 `macos.json`(최대 64 KiB):
 

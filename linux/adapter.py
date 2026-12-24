@@ -293,10 +293,23 @@ def utf16_to_index(text, offset):
         units += 2 if ord(char) > 0xffff else 1
     return len(text)
 
+def open_preferences(*options, token=None):
+    environment = dict(os.environ)
+    if token:
+        # Lets the window come to the front of a Wayland session.
+        environment.update(XDG_ACTIVATION_TOKEN=token, DESKTOP_STARTUP_ID=token)
+    try:
+        subprocess.Popen([str(ROOT / 'maimusi-preferences'), *options], close_fds=True, env=environment,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
 class BackgroundServices:
     """Network and file synchronization never run on the IBus UI thread."""
-    def __init__(self, store):
+    def __init__(self, store, notice=None):
         self.store = store
+        self.notice = notice
         self.sync_lock = threading.Lock()
         self.update_lock = threading.Lock()
         self.pending = None
@@ -354,6 +367,8 @@ class BackgroundServices:
                 build = int(json.loads(version_file.read_text(encoding='utf-8'))['build'])
                 result = check_update(build)
                 status, error = result['status'], ''
+                if self.notice and status == 'available' and result['build'] != settings.get('updateSkippedBuild', 0):
+                    GLib.idle_add(self.notice.offer, result['version'], result['build'])
             except Exception as exc:
                 status, error = 'error', type(exc).__name__
             finally:
@@ -379,6 +394,7 @@ class BackgroundServices:
 HELPER = None
 SETTINGS = None
 SERVICES = None
+LAST_KEY = 0.0
 class Engine(IBus.Engine):
     __gtype_name__ = 'MaimusiEngine'
     def __init__(self, **kwargs):
@@ -388,6 +404,8 @@ class Engine(IBus.Engine):
         self.settings_stamp = None
         self.private = False
         self.korean = True
+        self.mode_shown = None
+        self.right_alt = None  # 'alone' or 'used' while the key is held
         self.capabilities = 0
         self.converting = False
         self.preedit = ''
@@ -500,19 +518,34 @@ class Engine(IBus.Engine):
         return consumed
 
     def do_process_key_event(self, keyval, keycode, state):
+        global LAST_KEY
         if state & IBus.ModifierType.RELEASE_MASK:
-            return False
+            if keyval != IBus.KEY_Alt_R or not self.right_alt:
+                return False
+            alone, self.right_alt = self.right_alt == 'alone', None
+            if alone:
+                self.toggle_mode()
+            return True
+        LAST_KEY = time.monotonic()
         self.refresh_settings()
         if self.private:
             return False
         if keyval == IBus.KEY_Hangul and not state & (IBus.ModifierType.CONTROL_MASK | IBus.ModifierType.MOD1_MASK):
-            self.display(self.session.call('commit'))
-            self.korean = not self.korean
+            self.toggle_mode()
             return True
-        if not self.korean:
-            return False
         # Compositors may report the Super key only as its real modifier, Mod4.
         others = IBus.ModifierType.MOD1_MASK | IBus.ModifierType.SUPER_MASK | IBus.ModifierType.META_MASK | IBus.ModifierType.MOD4_MASK
+        if (keyval == IBus.KEY_Alt_R and self.settings and self.settings.get('rightAltToggles', True) and
+                not state & (others | IBus.ModifierType.CONTROL_MASK | IBus.ModifierType.SHIFT_MASK)):
+            # Switches on release, and only when no other key was pressed, so
+            # Right Alt still works in shortcuts. The app does not see the key
+            # itself: many open their menu bar when Alt is tapped.
+            self.right_alt = 'alone'
+            return True
+        if self.right_alt:
+            self.right_alt = 'used'
+        if not self.korean:
+            return False
         if (keyval in (IBus.KEY_r, IBus.KEY_R) and not self.preedit and
                 state & IBus.ModifierType.CONTROL_MASK and state & IBus.ModifierType.SHIFT_MASK and
                 not state & others and self.edit_surrounding_selection()):
@@ -549,6 +582,28 @@ class Engine(IBus.Engine):
         ch = ord(char) if char else 0
         kind = 11 if modifiers else keys.get(keyval, 0 if 32 < ch < 127 else 11)
         return self.display(self.session.call('key', kind, ch if kind == 0 else 0))
+
+    def toggle_mode(self):
+        self.display(self.session.call('commit'))
+        self.korean = not self.korean
+        self.update_mode()
+
+    @staticmethod
+    def mode_property(hangul):
+        """The key 'InputMode' makes panels show the symbol in place of their icon."""
+        label = IBus.Text.new_from_string('영문으로 전환' if hangul else '한글로 전환')
+        tooltip = IBus.Text.new_from_string('매무시 · 한글' if hangul else '매무시 · 영문')
+        prop = IBus.Property.new('InputMode', IBus.PropType.NORMAL, label, '', tooltip, True, True,
+                                 IBus.PropState.UNCHECKED, None)
+        prop.set_symbol(IBus.Text.new_from_string('가' if hangul else 'A'))
+        return prop
+
+    def update_mode(self):
+        # Password fields always receive plain letters.
+        hangul = self.korean and not self.private
+        if hangul != self.mode_shown:
+            self.mode_shown = hangul
+            self.update_property(self.mode_property(hangul))
 
     def edit_surrounding_selection(self):
         if not self.capabilities & IBus.Capabilite.SURROUNDING_TEXT:
@@ -594,6 +649,8 @@ class Engine(IBus.Engine):
 
     def register_menu(self):
         items = IBus.PropList.new()
+        self.mode_shown = self.korean and not self.private
+        items.append(self.mode_property(self.mode_shown))
         for key, label in [('settings', '매무시 설정'), ('words', '단어 등록'), ('forget', '방금 기억한 것 잊기')]:
             items.append(IBus.Property.new(key, IBus.PropType.NORMAL, IBus.Text.new_from_string(label),
                                            '', IBus.Text.new_from_string(label), True, True,
@@ -611,15 +668,11 @@ class Engine(IBus.Engine):
             mask, key = actions[name]
             if not self.private and LIB.hc_session_segment_actions(self.session.ptr) & mask:
                 self.display(self.session.call('key', key, 0))
+        elif name == 'InputMode':
+            if not self.private:
+                self.toggle_mode()
         elif name in ('settings', 'words'):
-            command = [str(ROOT / 'maimusi-preferences')]
-            if name == 'words':
-                command.append('--words')
-            try:
-                subprocess.Popen(command, close_fds=True, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except OSError:
-                pass
+            open_preferences(*(['--words'] if name == 'words' else []))
         elif name == 'forget' and SETTINGS is not None and not self.private:
             from wordbook import forget_last_learning
             forget_last_learning(SETTINGS)
@@ -627,6 +680,8 @@ class Engine(IBus.Engine):
 
     def do_focus_in(self):
         self.refresh_settings()
+        # Another context may have left its own menu and indicator in the panel.
+        self.register_menu()
         if not self.private:
             # Subscribe before the shortcut: the first request is asynchronous.
             self.get_surrounding_text()
@@ -644,6 +699,7 @@ class Engine(IBus.Engine):
             self.display(self.session.call('reset'))
             self.session.take_learning()
         self.private = private
+        self.update_mode()
 
     def do_set_cursor_location(self, x, y, w, h):
         self.cursor_rect = (x, y, w, h)
@@ -702,6 +758,7 @@ class Engine(IBus.Engine):
 
     def do_focus_out(self):
         self.panel_theme_cache = None
+        self.right_alt = None  # its release goes to another window
         if self.candidate_window:
             self.candidate_window.hide()
         # IBus has already committed the visible preedit. Only finalise a
@@ -715,6 +772,8 @@ class Engine(IBus.Engine):
         self.display(self.session.call('commit'))
 
     def do_reset(self):
+        if self.right_alt:
+            self.right_alt = 'used'  # for example a click with Right Alt held
         self.display(self.session.call('reset'))
 
     def do_destroy(self):
@@ -729,7 +788,9 @@ def main():
     SETTINGS = SettingsStore()
     IBus.init()
     HELPER = Helper()
-    SERVICES = BackgroundServices(SETTINGS)
+    from update_notice import UpdateNotice
+    SERVICES = BackgroundServices(SETTINGS, UpdateNotice(
+        SETTINGS, lambda token: open_preferences('--updates', token=token), lambda: LAST_KEY))
     try:
         SERVICES.observe(SETTINGS.load())
     except Exception:

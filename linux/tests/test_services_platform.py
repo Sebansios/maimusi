@@ -22,6 +22,12 @@ class UpdateTests(unittest.TestCase):
         return json.dumps({'format':'maimusi-update','key':'test','payload':base64.b64encode(payload).decode(),'signature':base64.b64encode(self.key.sign(p.DOMAIN + payload)).decode()}).encode()
     def verify(self, data): return p.verify_update(data,self.keys,'debian','13','x86_64','3.13','deb')
     def test_signed_matching_release(self): self.assertEqual(self.verify(self.envelope())['build'],34)
+    def test_release_text_is_limited_to_what_a_window_shows(self):
+        self.assertEqual(p.describe({'build': 40, 'product': '0.5.4', 'notes': ['하나', ' ', 3] + ['x' * 300] * 5}),
+                         {'version': '0.5.4', 'notes': ['하나'] + ['x' * 200] * 3})
+        self.assertEqual(p.describe({'build': 40, 'product': '0.5.4', 'label': '시험판 2'})['version'], '0.5.4 시험판 2')
+        for product in (None, 5, '<b>0.5.4</b>', '0.5.4\n'):
+            self.assertEqual(p.describe({'build': 40, 'product': product, 'label': '\n', 'notes': 'x'}), {'version': '빌드 40', 'notes': []})
     def test_wrong_target_and_unsafe_file(self):
         for field, value in [('distribution', {'id':'fedora','version':'43'}), ('architectures',['aarch64']), ('python_abi','3.12')]:
             original = self.payload[field]; self.payload[field] = value

@@ -119,7 +119,19 @@ def check_update(current_build, keys_file=KEYS_FILE):
         raise
     keys = json.loads(Path(keys_file).read_text())['keys']
     release = verify_update(data, keys, distro, version, arch, abi, fmt)
-    return {'status': 'available' if release['build'] > current_build else 'up_to_date', 'release': VerifiedRelease(data)}
+    return {'status': 'available' if release['build'] > current_build else 'up_to_date', 'release': VerifiedRelease(data),
+            'build': release['build'], **describe(release)}
+
+
+def describe(release):
+    """The optional texts of a verified release, cut to what a window can show."""
+    product, label, notes = release.get('product'), release.get('label'), release.get('notes')
+    if type(product) is str and re.fullmatch(r'[0-9]{1,4}(\.[0-9]{1,4}){1,3}', product):
+        version = product + (' ' + label if type(label) is str and re.fullmatch(r'[\w .-]{1,20}', label) else '')
+    else:
+        version = f"빌드 {release['build']}"
+    notes = [note.strip()[:200] for note in notes if type(note) is str and note.strip()] if type(notes) is list else []
+    return {'version': version, 'notes': notes[:4]}
 
 
 def download_update(release, directory):

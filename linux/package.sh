@@ -9,7 +9,7 @@ wheelhouse=${WHEELHOUSE:?Set WHEELHOUSE to an offline wheel directory}
 # Without the bundled subset the candidate window cannot fetch the full font either.
 FONTS=${FONTS:?Set FONTS to the directory made by macos/tools/prepare_fonts.py, or to "none"}
 case "$format" in deb|rpm) ;; *) echo 'Usage: WHEELHOUSE=/path/to/wheels linux/package.sh deb|rpm' >&2; exit 2;; esac
-for f in linux/ibus-engine-maimusi linux/adapter.py linux/maimusi.xml linux/settings_store.py linux/preferences.py linux/maimusi-preferences linux/candidate_window.py linux/candidate_theme.py linux/wordbook.py linux/platform_services.py; do
+for f in linux/ibus-engine-maimusi linux/adapter.py linux/maimusi.xml linux/settings_store.py linux/preferences.py linux/maimusi-preferences linux/candidate_window.py linux/candidate_theme.py linux/wordbook.py linux/platform_services.py linux/update_notice.py; do
   test -f "$root/$f" || { echo "Missing runtime file: $f" >&2; exit 1; }
 done
 version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["product"])' "$root/versions.json")
@@ -34,7 +34,7 @@ CARGO_TARGET_DIR="$root/linux/build/cargo" cargo build --manifest-path "$root/co
 install -m755 "$root/linux/build/cargo/release/libhangul_core.so" "$lib/"
 install -m755 "$root/linux/ibus-engine-maimusi" "$lib/"
 install -m644 "$root/linux/adapter.py" "$lib/"
-install -m644 "$root/linux/"{settings_store.py,preferences.py,candidate_window.py,candidate_theme.py,wordbook.py,platform_services.py} "$lib/"
+install -m644 "$root/linux/"{settings_store.py,preferences.py,candidate_window.py,candidate_theme.py,wordbook.py,platform_services.py,update_notice.py} "$lib/"
 install -m755 "$root/linux/maimusi-preferences" "$lib/"
 install -m644 "$root/versions.json" "$lib/versions.json"
 install -m644 "$root/packaging/update-keys.json" "$lib/update-keys.json"

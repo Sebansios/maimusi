@@ -29,7 +29,7 @@ Hangul input method with automatic spacing.
 |---|---|
 | macOS 13+ (Apple Silicon·Intel 유니버설) | 동작: InputMethodKit 입력기, 설치 패키지 |
 | Windows 10 1809+ (x64, 64·32비트 앱) | 동작: TSF 입력기, 설치 프로그램 ([windows/README.md](windows/README.md)) |
-| Linux | 개발 중: IBus 입력기, 설정 앱, Debian·Fedora 개발 패키지 ([검증 범위](linux/README.md)) |
+| Linux: Debian 13, Fedora 43 (x86-64) | 동작: IBus 입력기, 설정 앱, deb·rpm 패키지 ([설치와 검증 범위](linux/README.md)) |
 | iOS / Android 키보드 | 미구현 (경량 엔진은 모바일 메모리 한도를 고려해 설계) |
 
 배열은 **두벌식(KS X 5002)만** 지원합니다. 다른 배열은 판본별 명세와 조합 시험을 갖춘 뒤 추가합니다.
@@ -50,7 +50,7 @@ Hangul input method with automatic spacing.
 | Esc | 띄어쓰기 전 원문으로 되돌리기 |
 | Shift+Space | 일반 두벌식처럼 친 그대로 확정하고 공백 (자동 띄어쓰기 없이) |
 | 텍스트 선택 후 Control+Shift+R | 확정한 텍스트의 띄어쓰기 편집 (선택 영역 API를 지원하는 앱) |
-| 한/영 키 (Windows) | 한글·영문 전환. 한자 키는 변환·다음 후보 |
+| 한/영 키 (Windows·Linux) | 한글·영문 전환. 한자 키는 변환·다음 후보. 설정에 따라 오른쪽 Alt로도 전환 |
 
 입력 메뉴의 **설정…**에서 엔진, 키 동작, 띄어쓰기 규칙(보조 용언·복합명사·숫자+단위)을 바꿀 수 있습니다.
 

@@ -21,6 +21,9 @@ DEFAULTS = {
     'fontAutoDownload': True, 'updateAutoCheck': True, 'userWords': [], 'learnedBoundaries': [],
     'wordbookStamps': {}, 'lastLearned': {}, 'syncFolder': '', 'deviceID': '', 'syncLast': 0,
     'syncError': '', 'updateLastCheck': 0, 'updateStatus': '', 'updateError': '',
+    # Many Korean laptops send Right Alt for their 한/영 key, and no Linux driver
+    # translates it as the Windows one does. So this is on here, off on Windows.
+    'rightAltToggles': True, 'updateSkippedBuild': 0,
 }
 _ENUMS = {
     'engine': {'kiwi', 'light'}, 'spaceInConversion': {'cycle', 'commit'},

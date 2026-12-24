@@ -20,7 +20,7 @@ mkdir -p "$work"/{data,config,cache,runtime,stage/engine,component}
 chmod 700 "$work/runtime"
 cp linux/adapter.py linux/ibus-engine-maimusi linux/candidate_window.py linux/candidate_theme.py "$work/stage/"
 modules=${MAIMUSI_TEST_MODULES_DIR:-linux}
-for module in settings_store.py wordbook.py platform_services.py preferences.py maimusi-preferences; do
+for module in settings_store.py wordbook.py platform_services.py update_notice.py preferences.py maimusi-preferences; do
   test -f "$modules/$module" || { echo "Missing test dependency: $module" >&2; exit 1; }
   cp "$modules/$module" "$work/stage/"
 done
@@ -38,7 +38,7 @@ WRAPPER
 chmod +x "$work/stage/kiwi-python"
 sed "s|/usr/lib/maimusi/ibus-engine-maimusi|$work/stage/ibus-engine-maimusi|" linux/maimusi.xml > "$work/component/maimusi.xml"
 mkdir -p linux/build/desktop-evidence
-rm -f linux/build/desktop-evidence/{gtk,edges,candidate,focus,selection,live-settings,live-word,hanja,focus-learn,large-wordbook,gnome,qt,electron}.{txt,png}
+rm -f linux/build/desktop-evidence/{gtk,edges,right-alt,candidate,focus,selection,live-settings,live-word,hanja,focus-learn,large-wordbook,gnome,qt,electron}.{txt,png}
 export XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" XDG_RUNTIME_DIR="$work/runtime"
 export IBUS_COMPONENT_PATH="$work/component:/usr/share/ibus/component" MAIMUSI_CORE="$root/core/target/debug/libhangul_core.so"
 unset IBUS_ADDRESS IBUS_ADDRESS_FILE WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY
@@ -76,6 +76,18 @@ sleep 1
 [[ $(cat "$TEST_RESULT") == '가ㄴ ' ]]
 kill "$app"; wait "$app" 2>/dev/null || true; app=''
 echo 'PASS GTK3 Backspace and Shift+Space'
+export TEST_RESULT="$TEST_EVIDENCE/right-alt.txt"
+/usr/bin/python3 linux/tests/desktop_gtk.py & app=$!
+sleep 2
+win=$(xdotool search --name 'Maimusi Isolated GTK Test' | head -1)
+# By key code (108): xdotool also presses the left key for the name Alt_R.
+xdotool windowfocus "$win"; xdotool type --delay 60 rk; xdotool key 108; xdotool type --delay 60 rk
+# In a shortcut Right Alt stays a modifier: the app gets Alt+x, not x, and English stays on.
+xdotool keydown 108 key x keyup 108; xdotool type --delay 60 s; xdotool key 108; xdotool type --delay 60 sk; xdotool key Return
+sleep 1
+[[ $(cat "$TEST_RESULT") == '가rks나' ]]
+kill "$app"; wait "$app" 2>/dev/null || true; app=''
+echo 'PASS Right Alt alone switches between Hangul and English'
 export TEST_RESULT="$TEST_EVIDENCE/candidate.txt"
 /usr/bin/python3 linux/tests/desktop_gtk.py & app=$!
 sleep 2

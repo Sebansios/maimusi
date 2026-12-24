@@ -7,7 +7,7 @@ import threading
 
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk, GLib, Gdk, Pango
+from gi.repository import Gtk, Gio, GLib, Gdk, Pango
 from settings_store import SettingsStore, SettingsError
 
 RULE_CHOICES = [('separate', '띄어 쓰기'), ('join', '허용 범위에서 붙이기'), ('model', '모델 판단')]
@@ -31,7 +31,7 @@ PRESET_THEME = {
 }
 
 class Preferences(Gtk.Window):
-    def __init__(self, store=None, words=False):
+    def __init__(self, store=None, words=False, updates=False):
         super().__init__(title='매무시 설정')
         self.store = store or SettingsStore()
         self.data = self.store.load()
@@ -48,6 +48,10 @@ class Preferences(Gtk.Window):
         self._privacy()
         self._updates()
         if words: self.connect('map', lambda _: self.notebook.set_current_page(1))
+        if updates:
+            # Opened from the new-version notice: show that page with the details loaded.
+            self.connect('map', lambda _: self.notebook.set_current_page(self.notebook.get_n_pages() - 1))
+            self.check_update()
         self._stamp = self.file_stamp()
         GLib.timeout_add_seconds(2, self.poll_settings)
 
@@ -141,6 +145,8 @@ class Preferences(Gtk.Window):
         if not available: self.note(box, '경량 모델을 사용할 수 없어 Kiwi를 사용합니다.')
         self.choice(box, 'idleUnloadMinutes', '쓰지 않을 때 엔진 종료', [(10,'10분'), (20,'20분'), (60,'60분'), (0,'종료하지 않음')])
         self.heading(box, '키 동작')
+        self.switch(box, 'rightAltToggles', '오른쪽 Alt로도 한/영 전환')
+        self.note(box, '한/영 키가 오른쪽 Alt로 인식되는 노트북을 위해 켜 둡니다. 다른 키와 함께 누르면 Alt로 씁니다.')
         self.switch(box, 'convertOnSpace', '스페이스로 자동 띄어쓰기')
         self.choice(box, 'spaceInConversion', '변환 중 스페이스', [('cycle','다음 후보'), ('commit','확정하고 공백')])
         self.switch(box, 'enterPassesThrough', 'Enter로 확정 후 줄바꿈·전송')
@@ -648,10 +654,14 @@ class Preferences(Gtk.Window):
         self.button(row, '업데이트 확인', self.check_update)
         self.download_button = self.button(row, '새 버전 다운로드', self.download_update)
         self.download_button.set_sensitive(False)
+        self.install_button = self.button(row, '설치 프로그램으로 열기', self.install_update)
+        self.install_button.set_sensitive(False)
+        self.package = None
         box.pack_start(row, False, False, 0)
         self.refresh_update()
 
     def refresh_update(self):
+        if self.release or self.package: return  # keep the details on screen
         status_text = {'available':'새 버전이 있습니다. 확인 버튼으로 세부 정보를 불러오세요.', 'up_to_date':'마지막 확인에서 최신 버전입니다.', 'unavailable':'Linux 업데이트 정보를 사용할 수 없습니다.', 'error':'마지막 확인에 실패했습니다.'}
         self.update_label.set_text(status_text.get(self.data.get('updateStatus'), '아직 확인하지 않았습니다.'))
 
@@ -677,6 +687,7 @@ class Preferences(Gtk.Window):
         if not self.version:
             self.update_label.set_text('버전 정보가 없어 확인할 수 없습니다.'); return
         self.download_button.set_sensitive(False); self.release = None
+        self.install_button.set_sensitive(False); self.package = None
         def work():
             import platform_services
             return platform_services.check_update(self.version['build'])
@@ -684,7 +695,8 @@ class Preferences(Gtk.Window):
             status = value.get('status')
             self.release = value.get('release') if status == 'available' else None
             self.download_button.set_sensitive(self.release is not None)
-            self.update_label.set_text({'available':'새 버전이 있습니다.', 'up_to_date':'최신 버전입니다.', 'unavailable':'Linux 업데이트 정보를 사용할 수 없습니다.'}.get(status, '업데이트 상태를 확인할 수 없습니다.'))
+            news = f"새 버전: 매무시 {value.get('version')}" + ''.join('\n· ' + note for note in value.get('notes', []))
+            self.update_label.set_text({'available':news, 'up_to_date':'최신 버전입니다.', 'unavailable':'Linux 업데이트 정보를 사용할 수 없습니다.'}.get(status, '업데이트 상태를 확인할 수 없습니다.'))
         self.async_call(self.update_label, work, done)
 
     def download_update(self):
@@ -695,15 +707,31 @@ class Preferences(Gtk.Window):
         def work():
             import platform_services
             return platform_services.download_update(release, directory)
-        self.async_call(self.update_label, work, lambda path: self.update_label.set_text('다운로드 완료: ' + str(path)))
+        self.async_call(self.update_label, work, self.downloaded_update)
+
+    def downloaded_update(self, path):
+        self.package = Path(path)
+        self.install_button.set_sensitive(True)
+        self.update_label.set_selectable(True)  # the command can be copied
+        self.update_label.set_text(f'다운로드 완료: {path}\n설치는 배포판의 설치 프로그램이 맡습니다. 터미널에서는 이 명령을 씁니다.\n' + self.install_command())
+
+    def install_command(self):
+        import shlex
+        return ('sudo dnf install ' if self.package.suffix == '.rpm' else 'sudo apt install ') + shlex.quote(str(self.package))
+
+    def install_update(self):
+        if not self.package: return
+        try: Gio.AppInfo.launch_default_for_uri(self.package.as_uri(), None)
+        except GLib.Error: self.update_label.set_text('이 패키지를 열 설치 프로그램이 없습니다. 터미널에서 이 명령을 쓰세요.\n' + self.install_command())
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--words', action='store_true', help='open the wordbook')
+    parser.add_argument('--updates', action='store_true', help='check for a new version')
     args = parser.parse_args(argv)
     try:
-        window = Preferences(words=args.words)
+        window = Preferences(words=args.words, updates=args.updates)
     except (SettingsError, OSError) as exc:
         dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE, text='설정을 열 수 없습니다')
         dialog.format_secondary_text(str(exc)); dialog.run(); dialog.destroy()
