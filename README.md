@@ -28,7 +28,7 @@ Hangul input method with automatic spacing.
 | 플랫폼 | 상태 |
 |---|---|
 | macOS 13+ (Apple Silicon·Intel 유니버설) | 동작: InputMethodKit 입력기, 설치 패키지 |
-| Windows 10 1809+ (x64, 64·32비트 앱) | 동작: TSF 입력기, 설치 프로그램, 배포판은 0.5.3 ([windows/README.md](windows/README.md)) |
+| Windows 10 1809+ (x64, 64·32비트 앱) | 동작: TSF 입력기, 설치 프로그램 ([windows/README.md](windows/README.md)) |
 | Linux: Debian 13, Fedora 43 (x86-64) | 동작: IBus 입력기, 설정 앱, deb·rpm 패키지 ([설치와 검증 범위](linux/README.md)) |
 | iOS / Android 키보드 | 미구현 (경량 엔진은 모바일 메모리 한도를 고려해 설계) |
 

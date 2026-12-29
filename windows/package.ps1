@@ -36,11 +36,12 @@ $name = "$($P.PRODUCT_FILE)-$Version$($V.RELEASE_FILE_SUFFIX)-Windows"
 # Inno Setup reads the licence as UTF-8 only with a byte order mark.
 $license = "$Root\build\windows\gen\LICENSE.txt"
 $text = [IO.File]::ReadAllText("$Stage\Licenses\LICENSE.txt", [Text.UTF8Encoding]::new($false))
+# The underline of the title is for plain-text readers.
+$text = $text -replace '(?m)^=+\r?\n', ''
 [IO.File]::WriteAllText($license, $text.Replace("`r`n", "`n").Replace("`n", "`r`n"), [Text.UTF8Encoding]::new($true))
 
 Write-Host '== installer artwork'
-$art = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\tools\make_wizard.ps1" "$Root\build\windows\gen\wizard" `
-    -Name $P.PRODUCT_NAME_KO -Tagline $P.TAGLINE_KO -Publisher $P.PUBLISHER_KO
+$art = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\tools\make_wizard.ps1" "$Root\build\windows\gen\wizard"
 if ($LASTEXITCODE -or $art.Count -lt 2) { throw 'installer artwork failed' }
 
 Write-Host '== installer'

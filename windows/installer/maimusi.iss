@@ -44,7 +44,7 @@ WizardStyle=modern
 WizardImageFile={#WizardImages}
 WizardSmallImageFile={#WizardSmall}
 WizardImageStretch=no
-WizardImageBackColor=$65654A
+WizardImageBackColor=$3A3A2A
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir={#OutDir}
@@ -61,7 +61,17 @@ TimeStampsInUTC=yes
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Messages]
-korean.FinishedLabel=[name] 설치를 마쳤습니다.%n%n작업 표시줄의 입력 표시기(또는 Windows 키 + Space)에서 [name]을(를) 고르면 사용할 수 있습니다. 한/영 키로 한글과 영문을 바꿉니다. 이미 열려 있던 프로그램은 다시 시작해야 새 버전이 적용됩니다.%n%n설정에서 단어장을 내보내거나, 고른 폴더(OneDrive 등)로 다른 PC·Mac과 맞출 수 있습니다.
+; The stock messages say "을(를)" and "이(가)"; these fit the name 매무시.
+korean.SetupLdrStartupMessage=%1를 설치합니다. 계속하시겠습니까?
+korean.ReadyLabel1=[name]를 설치할 준비가 되었습니다.
+korean.ReadyLabel2b=설치를 누르면 시작합니다.
+korean.InstallingLabel=[name]를 설치하고 있습니다. 잠시 기다려 주세요.
+korean.UninstallStatusLabel=%1를 제거하고 있습니다. 잠시 기다려 주세요.
+korean.UninstalledAll=%1를 제거했습니다.
+korean.StatusUninstalling=%1를 제거하는 중…
+korean.ShutdownBlockReasonInstallingApp=%1를 설치하는 중입니다.
+korean.ShutdownBlockReasonUninstallingApp=%1를 제거하는 중입니다.
+korean.FinishedLabel=[name] 설치를 마쳤습니다.%n%n작업 표시줄의 입력 표시기(또는 Windows 키 + Space)에서 [name]를 고르면 사용할 수 있습니다. 한/영 키로 한글과 영문을 바꿉니다. 이미 열려 있던 프로그램은 다시 시작해야 새 버전이 적용됩니다.%n%n설정에서 단어장을 내보내거나, 고른 폴더(OneDrive 등)로 다른 PC·Mac과 맞출 수 있습니다.
 
 [Files]
 ; Each version and build gets its own folder, so an update never has to replace a DLL
