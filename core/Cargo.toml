@@ -1,6 +1,6 @@
 [package]
 name = "hangul-core"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2021"
 description = "Platform-independent core of the Hangul auto-spacing input method"
 publish = false

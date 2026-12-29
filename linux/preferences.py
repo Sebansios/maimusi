@@ -730,6 +730,9 @@ def main(argv=None):
     parser.add_argument('--words', action='store_true', help='open the wordbook')
     parser.add_argument('--updates', action='store_true', help='check for a new version')
     args = parser.parse_args(argv)
+    # Desktops find the icon by the desktop file's name (Wayland) or the window's own icon (X11).
+    GLib.set_prgname('maimusi-preferences')
+    Gtk.Window.set_default_icon_name('maimusi')
     try:
         window = Preferences(words=args.words, updates=args.updates)
     except (SettingsError, OSError) as exc:

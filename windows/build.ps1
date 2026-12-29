@@ -65,7 +65,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 #define IDI_MAIMUSI 101
 
 "@, $utf8)
-& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\tools\make_icon.ps1" "$Gen\Maimusi.ico"
+Copy-Item "$Root\packaging\icon\Maimusi.ico" "$Gen\Maimusi.ico"
 $rcTemplate = [IO.File]::ReadAllText("$PSScriptRoot\common\version.rc.in", $utf8)
 function Write-Rc($name, $desc, $type, $extra) {
     $rc = $rcTemplate.Replace('@DESCRIPTION@', $desc).Replace('@INTERNAL@', $name).Replace('@FILETYPE@', $type) + $extra

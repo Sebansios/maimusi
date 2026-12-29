@@ -36,7 +36,7 @@ MAX_MANIFEST = 64 * 1024
 MAX_NOTES = 8
 MAX_NOTE = 200
 DOWNLOAD_BASE = "https://dl.sebansios.com/maimusi/"
-PAGE = "https://sebansios.com/maimusi"
+PAGE = "https://mms.sebansios.com/"
 PLATFORMS = ("macos", "windows", "linux-deb", "linux-rpm")
 KEY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 

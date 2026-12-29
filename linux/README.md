@@ -10,15 +10,15 @@
 Debian 13:
 
 ```sh
-curl -LO https://dl.sebansios.com/maimusi/linux/debian/13/x86_64/maimusi_0.5.3-35_amd64.deb
-sudo apt install ./maimusi_0.5.3-35_amd64.deb
+curl -LO https://dl.sebansios.com/maimusi/linux/debian/13/x86_64/maimusi_0.5.4-36_amd64.deb
+sudo apt install ./maimusi_0.5.4-36_amd64.deb
 ```
 
 Fedora 43:
 
 ```sh
-curl -LO https://dl.sebansios.com/maimusi/linux/fedora/43/x86_64/maimusi-0.5.3-35.fc43.x86_64.rpm
-sudo dnf install ./maimusi-0.5.3-35.fc43.x86_64.rpm
+curl -LO https://dl.sebansios.com/maimusi/linux/fedora/43/x86_64/maimusi-0.5.4-36.fc43.x86_64.rpm
+sudo dnf install ./maimusi-0.5.4-36.fc43.x86_64.rpm
 ```
 
 로그아웃했다가 다시 로그인한 뒤 GNOME 설정의 키보드 › 입력 소스에서 「매무시」를 더합니다.

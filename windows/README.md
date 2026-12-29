@@ -35,7 +35,7 @@ TSF(Text Services Framework) 입력기다. 코어(`core/`)와 찰떡 엔진(`eng
 - 후보 창은 픽셀 단위 투명도가 있는 레이어드 창(`UpdateLayeredWindow`)이라 연속 곡률(스퀘어클)·둥근·각진 모서리와 부드러운 그림자를 macOS처럼 그린다. macOS의 반투명 재질과 Liquid Glass는 Windows에 없으므로, macOS가 화면 밖 그림에 쓰는 반투명 바탕색으로 그린다(뒤 화면을 흐리게 비추지는 않음). 색을 정하지 않은 테마는 앱 테마(밝게/어둡게)와 강조색을 따른다. 세부 조정(macOS의 「사용자 지정」)은 아직 Windows에 없다.
 - 글꼴은 시스템의 맑은 고딕(한지 테마의 명조는 바탕, 없으면 맑은 고딕)이다. 투명한 바탕이라 글자는 회색조 안티에일리어싱으로 그리고, 맑은 고딕의 힌팅이 작은 크기에서 글자를 또렷하게 한다. 이 글꼴에 없는 한자(CJK 확장)는 Microsoft YaHei, SimSun-ExtB/ExtG, 시스템 대체 글꼴 순으로 찾는다. 0.5.3 빌드 33부터 Noto Sans KR은 넣지 않는다.
 - 작업 표시줄의 `가`/`A`는 실제 시스템 DPI 크기로, 글리프의 잉크 영역을 재어 시스템 표시기와 같은 높이로 그린다.
-- 설치 마법사 그림은 `tools/make_wizard.ps1`이 표지(`tools/mark.ps1`, macOS 아이콘과 같은 도형)로 배율별로 만든다.
+- 아이콘은 `packaging/icon/Maimusi.ico`를 그대로 쓴다. 설치 마법사 그림은 `tools/make_wizard.ps1`이 같은 표지로 배율별로 만든다.
 
 ## ARM64(Windows on Arm)
 

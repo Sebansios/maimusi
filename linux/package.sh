@@ -8,6 +8,7 @@ format=${1:-}
 wheelhouse=${WHEELHOUSE:?Set WHEELHOUSE to an offline wheel directory}
 # Without the bundled subset the candidate window cannot fetch the full font either.
 FONTS=${FONTS:?Set FONTS to the directory made by macos/tools/prepare_fonts.py, or to "none"}
+. "$root/packaging/product.env"
 case "$format" in deb|rpm) ;; *) echo 'Usage: WHEELHOUSE=/path/to/wheels linux/package.sh deb|rpm' >&2; exit 2;; esac
 for f in linux/ibus-engine-maimusi linux/adapter.py linux/maimusi.xml linux/settings_store.py linux/preferences.py linux/maimusi-preferences linux/candidate_window.py linux/candidate_theme.py linux/wordbook.py linux/platform_services.py linux/update_notice.py; do
   test -f "$root/$f" || { echo "Missing runtime file: $f" >&2; exit 1; }
@@ -63,6 +64,10 @@ PYCODE
 fi
 mkdir -p "$stage/usr/share/applications"
 install -m644 "$root/packaging/linux/maimusi-preferences.desktop" "$stage/usr/share/applications/"
+icons="$stage/usr/share/icons/hicolor"
+for n in 16 24 32; do install -Dm644 "$root/packaging/icon/maimusi-$n.svg" "$icons/${n}x$n/apps/maimusi.svg"; done
+install -Dm644 "$root/packaging/icon/maimusi.svg" "$icons/scalable/apps/maimusi.svg"
+install -Dm644 "$root/packaging/icon/maimusi-symbolic.svg" "$icons/symbolic/apps/maimusi-symbolic.svg"
 extension="$root/linux/gnome-extension"
 if [ -d "$extension" ]; then
   test -f "$extension/metadata.json" && test -f "$extension/extension.js" || { echo 'Incomplete GNOME extension' >&2; exit 1; }
@@ -88,7 +93,7 @@ SH
 chmod 755 "$lib/kiwi-python"
 if find "$stage" \( -iname '*.hspm' -o -iname '*.npz' -o -name '*.pyc' \) -print | grep .; then echo 'Forbidden model or bytecode in payload' >&2; exit 1; fi
 licenses="$stage/usr/share/doc/maimusi/licenses"
-python3 "$root/packaging/render.py" "$root/packaging/LICENSE.txt.in" "$licenses/LICENSE.txt" 'NAME_KO=매무시' 'NAME_EN=Maimusi' 'COPYRIGHT=Copyright © 2026 Sebansios. All rights reserved.' 'PUBLISHER=Sebansios' 'SUPPORT_EMAIL=admin@sebansios.com' 'WEBSITE=https://sebansios.com'
+python3 "$root/packaging/render.py" "$root/packaging/LICENSE.txt.in" "$licenses/LICENSE.txt" 'NAME_KO=매무시' 'NAME_EN=Maimusi' 'COPYRIGHT=Copyright © 2026 Sebansios. All rights reserved.' 'PUBLISHER=Sebansios' 'SUPPORT_EMAIL=admin@sebansios.com' "WEBSITE=$WEBSITE"
 cp "$root/THIRD_PARTY_NOTICES.md" "$licenses/"
 cp "$root/tools/license-texts/LGPL-3.0.txt" "$root/tools/license-texts/GPL-3.0.txt" "$licenses/"
 cp "$root/packaging/linux/THIRD_PARTY_LINUX.md" "$licenses/"
@@ -133,7 +138,7 @@ Installed-Size: $size
 Depends: python3 (>= $py_minor), python3 (<< $py_next), python3-gi, python3-cryptography, gir1.2-ibus-1.0, gir1.2-gtk-3.0, fontconfig, fonts-noto-color-emoji, ibus, $shlibs
 Section: utils
 Priority: optional
-Homepage: https://sebansios.com
+Homepage: $WEBSITE/
 Description: Hangul input method with automatic spacing
  Maimusi provides an IBus input method and a local spacing engine.
 CONTROL

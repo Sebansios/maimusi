@@ -93,16 +93,8 @@ for lang in ko en; do
     subst "$ROOT/macos/Resources/$lang.lproj/InfoPlist.strings.in" > "$APP/Contents/Resources/$lang.lproj/InfoPlist.strings"
 done
 
-ICONS="$OUT/icons"
-xcrun swift "$ROOT/macos/tools/make_icons.swift" "$ICONS" >/dev/null
-cp "$ICONS/MenuIconTemplate.tiff" "$APP/Contents/Resources/"
-ICONSET="$OUT/obj/AppIcon.iconset"
-rm -rf "$ICONSET" && mkdir -p "$ICONSET"
-for s in 16 32 128 256 512; do
-    sips -z $s $s "$ICONS/AppIcon-1024.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-    sips -z $((s * 2)) $((s * 2)) "$ICONS/AppIcon-1024.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+# Assets.car: macOS 26부터 쓰는 층 아이콘(다크용 포함). AppIcon.icns는 그 전 macOS와 층 아이콘을 읽지 않는 곳에서 쓴다.
+cp "$ROOT"/packaging/icon/{AppIcon.icns,Assets.car,MenuIconTemplate.tiff} "$APP/Contents/Resources/"
 
 [ "$MODEL" = none ] || cp "$MODEL" "$APP/Contents/Resources/spacing.hspm"
 python3 "$ROOT/packaging/render.py" "$ROOT/packaging/macos/uninstall.command.in" "$APP/Contents/Resources/uninstall.command" \

@@ -11,6 +11,11 @@
 *.cmd text eol=crlf
 *.npz binary
 *.hspm binary
+*.ico binary
+*.icns binary
+*.car binary
+*.tiff binary
+*.svg text eol=lf
 # Internal research/history must not enter source export archives.
 /internal export-ignore
 

@@ -79,7 +79,7 @@ payload:
   "product": "0.5.4", "label": "", "build": 33,
   "published": "2026-11-20",
   "notes": ["한 줄 설명", "…"],
-  "page": "https://sebansios.com/maimusi",
+  "page": "https://mms.sebansios.com/",
   "minimum_os": "13.0",
   "architectures": ["arm64", "x86_64"],
   "file": {"name": "Maimusi-0.5.4.pkg", "url": "https://dl.sebansios.com/maimusi/Maimusi-0.5.4.pkg",

@@ -57,7 +57,7 @@ class UpdateNotice:
         # The body stands on its own: some desktops show no buttons.
         body = '설정 › 업데이트에서 바뀐 점을 보고 받을 수 있습니다.'
         hints = {'desktop-entry': GLib.Variant('s', 'maimusi-preferences')}
-        arguments = GLib.Variant('(susssasa{sv}i)', ('매무시', self.id, 'input-keyboard', f'매무시 {self.version} 판이 나왔습니다',
+        arguments = GLib.Variant('(susssasa{sv}i)', ('매무시', self.id, 'maimusi', f'매무시 {self.version} 판이 나왔습니다',
                                                      body, ACTIONS, hints, -1))
         self.bus.call(SERVICE, PATH, SERVICE, 'Notify', arguments, GLib.VariantType('(u)'),
                       Gio.DBusCallFlags.NONE, 10000, None, self._shown)

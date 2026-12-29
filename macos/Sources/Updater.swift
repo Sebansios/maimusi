@@ -880,7 +880,7 @@ extension Updater {
                               bytes: Int = 4, sha256: String = String(repeating: "a", count: 64)) -> [String: Any] {
         ["format": format, "version": 1, "platform": platform, "channel": channel, "product": "0.5.4", "label": "",
          "build": build, "published": "2026-11-20", "notes": ["후보 창 테마", "단어장 맞추기"],
-         "page": "https://sebansios.com/maimusi",
+         "page": "https://mms.sebansios.com/",
          "file": ["name": "Maimusi-0.5.4.pkg", "url": url, "bytes": bytes, "sha256": sha256]]
     }
 
