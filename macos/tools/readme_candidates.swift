@@ -20,7 +20,8 @@ enum CandidateFonts { static func font(family: String, size: CGFloat) -> NSFont?
     /// 데모의 색에 맞춘 테마. 앱의 세부 설정에서 그대로 만들 수 있다.
     static let theme = CandidateTheme(corner: .square, radius: 0, backdrop: .solid, background: "#0D0F0E", border: "#3D4441",
                                       fontFamily: nil, fontSize: 16, text: "#E9E4D8", secondary: "#7F9A90", selection: .fill,
-                                      selectionColor: "#2F4F4A", selectionText: "#F4F1E8", padding: 9).scaled(1.25)
+                                      selectionColor: "#2F4F4A", selectionText: "#F4F1E8",
+                                      layout: .horizontal, showNumbers: false, showNotes: false, padding: 7).scaled(1.25)
 
     static func panel(_ demo: Demo, _ selected: Int) -> NSBitmapImageRep {
         let content = CandidateContent(items: demo.items, notes: demo.notes, selected: selected,
@@ -43,7 +44,7 @@ enum CandidateFonts { static func font(family: String, size: CGFloat) -> NSFont?
         let demo = try JSONDecoder().decode(Demo.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
         var panels: [Int: NSBitmapImageRep] = [:]
         for case let s? in demo.steps.map(\.selected) where panels[s] == nil { panels[s] = panel(demo, s) }
-        let height = 128 + (panels.values.map(\.pixelsHigh).max() ?? 0) + 55
+        let height = 128 + (panels.values.map(\.pixelsHigh).max() ?? 0) + 36
         let base = CGFloat(height - 118)
         var shots: [(CGImage, Double)] = []
 
@@ -87,7 +88,7 @@ enum CandidateFonts { static func font(family: String, size: CGFloat) -> NSFont?
                     }
                 }
                 if let s = step.selected, let p = panels[s] {
-                    p.draw(in: NSRect(x: anchor.rounded(), y: base - 10 - CGFloat(p.pixelsHigh), width: CGFloat(p.pixelsWide), height: CGFloat(p.pixelsHigh)))
+                    p.draw(in: NSRect(x: min(anchor.rounded(), 855 - CGFloat(p.pixelsWide)), y: base - 10 - CGFloat(p.pixelsHigh), width: CGFloat(p.pixelsWide), height: CGFloat(p.pixelsHigh)))
                 }
             }
         }
