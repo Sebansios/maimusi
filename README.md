@@ -20,7 +20,7 @@ Hangul input method with automatic spacing.
 
 ## 상태
 
-현재 소스의 제품 버전은 **0.6.0**, 엔진 버전은 **0.1.0**입니다.
+현재 소스의 제품 버전은 **0.6.0**, 엔진 버전은 **0.2.0**입니다.
 버전 정본은 [versions.json](versions.json)이며, 개발 소스와 이미 배포된 설치 파일은 구분합니다.
 제품 안내는 [매무시 사이트](https://mms.sebansios.com/)에 있습니다. [내려받기](https://mms.sebansios.com/download/), [설명서](https://mms.sebansios.com/docs/), [개인정보](https://mms.sebansios.com/privacy/), [문의](https://mms.sebansios.com/feedback/)로 바로 갈 수 있습니다.
 기능 변경은 [릴리스 설명](docs/release/0.6.0.md)에 정리합니다.

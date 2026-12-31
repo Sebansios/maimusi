@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "product": "0.6.0",
-  "engine": "0.1.0",
+  "engine": "0.2.0",
   "build": 37,
   "release_label": "",
   "release_suffix": ""
