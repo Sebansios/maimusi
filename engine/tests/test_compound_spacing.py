@@ -10,7 +10,7 @@ from hangul_ime.spacing_preferences import SpacingPreferences
 
 @pytest.fixture(scope="module")
 def lexical_spacer():
-    return KiwiSpacer(False)
+    return KiwiSpacer()
 
 
 @pytest.mark.parametrize("source", [

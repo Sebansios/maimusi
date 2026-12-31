@@ -276,7 +276,7 @@ bool importFrom(const std::wstring &file, int &words, int &boundaries, std::stri
         if (error) *error = why;
         return false;
     };
-    if (!readFile(file, text) || !decode(text, incoming)) return fail("매무시 단어장 파일이 아닙니다.");
+    if (!readFile(file, text) || !decode(text, incoming)) return fail("매무시 사용자 사전 파일이 아닙니다.");
     Settings s;
     bool fits = true;
     bool saved = s.update([&](Settings &edit) {
@@ -322,7 +322,7 @@ bool syncNow(std::string *error) {
     DWORD wait = mutex ? WaitForSingleObject(mutex, 30000) : WAIT_FAILED;
     if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) {
         if (mutex) CloseHandle(mutex);
-        if (error) *error = "다른 앱이 맞추는 중입니다";
+        if (error) *error = "다른 앱에서 동기화하는 중입니다";
         return false;
     }
     std::string failure;
@@ -338,7 +338,7 @@ bool syncNow(std::string *error) {
         std::wstring base = widen(folder), dir = syncDir(folder);
         DWORD attr = GetFileAttributesW(base.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
-            failure = "고른 폴더를 찾을 수 없습니다";
+            failure = "선택한 폴더를 찾을 수 없습니다";
             break;
         }
         CreateDirectoryW(dir.c_str(), nullptr);
@@ -360,7 +360,7 @@ bool syncNow(std::string *error) {
             FindClose(find);
         }
         if (!writeFileAtomic(dir + L"\\" + own, encode(merged, id, true))) {
-            failure = "단어장 파일을 쓰지 못했습니다";
+            failure = "사용자 사전 파일을 쓰지 못했습니다";
             break;
         }
         // What changed here while syncing is kept as well; then once more so

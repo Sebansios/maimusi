@@ -16,8 +16,10 @@ final class CandidatePanel: NSPanel {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 160, height: 40),
                    styleMask: [.nonactivatingPanel, .borderless],
                    backing: .buffered, defer: true)
-        level = .popUpMenu
-        isFloatingPanel = true
+        // 어느 앱의 창·메뉴·자동 완성 목록에도 가리지 않는 단계(커서 바로 아래).
+        // isFloatingPanel은 켜지 않는다. 켜면 단계가 .floating(3)으로 내려간다.
+        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
         hasShadow = true
         isOpaque = false

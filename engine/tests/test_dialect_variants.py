@@ -5,7 +5,7 @@ from hangul_ime.release_spacing import KiwiSpacer
 
 @pytest.fixture(scope="module")
 def spacer():
-    return KiwiSpacer(False)
+    return KiwiSpacer()
 
 
 @pytest.mark.parametrize("source,expected", [

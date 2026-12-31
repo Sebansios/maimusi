@@ -42,7 +42,7 @@ if arguments.contains("--capture-candidates") {
 if arguments.contains("--render-candidates") {
     exit(CandidatePreview.run(arguments))
 }
-if arguments.contains(where: { ["--register", "--enable", "--unregister"].contains($0) }) {
+if arguments.contains(where: { ["--register", "--enable", "--select", "--unregister"].contains($0) }) {
     exit(Installer.run(arguments))
 }
 

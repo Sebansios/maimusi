@@ -70,7 +70,9 @@ typedef struct {
 hc_session *hc_session_new(void);
 void hc_session_free(hc_session *s);
 /* Keys: layout (dubeolsik), convert_on_space, enter_passes_through,
- * space_implicit_commits ("1"/"0"), space_in_conversion (commit|cycle). */
+ * space_implicit_commits, rejoin_after_backspace ("1"/"0"),
+ * space_in_conversion (commit|cycle), roman_revised (pronunciation|hyphen|spelling),
+ * roman_mccune (1939|1984|1984plain|north), roman_yale (wu|u). */
 bool hc_session_set_option(hc_session *s, const char *key, const char *value);
 void hc_session_key(hc_session *s, uint32_t key, uint32_t ch, const hc_backend *backend, hc_output *out);
 void hc_session_commit(hc_session *s, const hc_backend *backend, hc_output *out);
@@ -89,12 +91,18 @@ const char *hc_session_candidate_note(const hc_session *s, uint32_t index);
  * The library does not keep it; the host decides whether to remember it. */
 const char *hc_session_take_learning(hc_session *s);
 
-/* 0 = Revised Romanization (2000), 1 = McCune-Reischauer, 2 = Yale. */
+/* 0 = Revised Romanization, 1 = McCune-Reischauer (1939), 2 = Yale. */
 char *hc_romanize(const char *text, uint32_t system); /* free with hc_string_free */
 
 hc_spacer *hc_spacer_load(const char *path);
 void hc_spacer_free(hc_spacer *sp);
+/* Settings, words and remembered boundaries, one per line with tab-separated
+ * fields: "auxiliaries\tjoin", "word\t갓생", "learned\t할수있다\t할 수 있다".
+ * Not while another thread uses `sp`. */
+void hc_spacer_configure(hc_spacer *sp, const char *rules);
 char *hc_spacer_space(const hc_spacer *sp, const char *text); /* free with hc_string_free */
+/* The same under other rules, for an example in a settings window. */
+char *hc_spacer_preview(const hc_spacer *sp, const char *rules, const char *text); /* free with hc_string_free */
 void hc_string_free(char *p);
 
 const char *hc_version(void);

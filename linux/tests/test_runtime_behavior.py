@@ -1,5 +1,5 @@
 """Runtime integration tests. MAIMUSI_TEST_MODULES_DIR supplies cooperating modules."""
-import os, sys, tempfile, time, unittest, struct
+import os, sys, tempfile, time, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -336,28 +336,40 @@ class RuntimeBehavior(unittest.TestCase):
                 self.assertEqual(self.store.load()['updateStatus'], 'available')
             notice.offer.assert_called_with('0.5.4', 40)
 
-    def test_light_model_executes_without_kiwi(self):
-        directory = Path(self.tmp.name) / 'maimusi'
-        directory.mkdir()
-        model = b'HSPM' + struct.pack('<IffffII', 1, 2.0, 0.0, -0.5, 0.0, 12, 9)
-        model += struct.pack('<9f', *([0.0] * 9))
-        model += struct.pack('<III', 0, 0, 0) * 4
-        (directory / 'spacing.hspm').write_bytes(model)
+    def test_built_in_engine_spaces_without_the_helper(self):
         helper = MagicMock()
-        with patch.dict(os.environ, {'XDG_DATA_HOME': self.tmp.name}):
-            self.assertTrue(adapter.light_model_available())
-            session = adapter.Session(helper)
-            try:
-                session.set_settings({'engine': 'light'})
-                self.assertTrue(session.spacer)
-                result = session.space(None, '가나다'.encode())
-                self.assertTrue(adapter.C.string_at(result).decode())
+        spacer = MagicMock(available=True)
+        spacer.space.side_effect = lambda text: text.replace('나', ' 나')
+        session = adapter.Session(helper)
+        try:
+            with patch.object(adapter, 'SPACER', spacer):
+                self.assertEqual(adapter.C.string_at(session.space(None, '가나'.encode())).decode(), '가 나')
                 helper.request.assert_not_called()
-            finally:
-                session.close()
+                # 훈음 찾기: helper가 훈음이라고 하면 붙여 둔다.
+                session.settings = {'hanjaGlossSearch': True}
+                helper.request.return_value = {'whole': True}
+                self.assertEqual(adapter.C.string_at(session.space(None, '가나'.encode())).decode(), '가나')
+                helper.request.return_value = None
+                self.assertEqual(adapter.C.string_at(session.space(None, '가나'.encode())).decode(), '가 나')
+                self.assertTrue(adapter.needs_helper({}))
+                self.assertFalse(adapter.needs_helper({'candidatesEnabled': False}))
+        finally:
+            session.close()
 
-    def test_light_model_invalid_never_claimed(self):
-        with patch.object(adapter, 'light_model_path', return_value=Path(self.tmp.name) / 'missing.hspm'):
-            self.assertFalse(adapter.light_model_available())
+    @unittest.skipUnless(adapter.SPACER.available, 'no spacing model')
+    def test_built_in_engine_follows_settings(self):
+        from settings_store import DEFAULTS, engine_options
+        def space(text, **changes):
+            adapter.SPACER.configure(engine_options({**DEFAULTS, **changes})['spacing'])
+            return adapter.SPACER.space(text)
+        self.addCleanup(space, '')
+        self.assertEqual(space('다먹어버렸다', **{'rule.auxiliaries': 'separate'}), '다 먹어 버렸다')
+        self.assertEqual(space('다먹어버렸다', **{'rule.auxiliaries': 'join'}), '다 먹어버렸다')
+        self.assertEqual(space('꼭확인해주세요', **{'rule.auxiliaries': 'join'}), '꼭 확인해 주세요')
+        self.assertEqual(space('꼭확인해주세요', **{'rule.auxiliaries': 'join_all'}), '꼭 확인해주세요')
+        self.assertEqual(space('찰떡엔진은빠르다', userWords=['찰떡엔진']), '찰떡엔진은 빠르다')
+
+    def test_missing_model_is_not_available(self):
+        self.assertFalse(adapter.Spacer(Path(self.tmp.name) / 'missing.hctg').available)
 
 if __name__ == '__main__': unittest.main()

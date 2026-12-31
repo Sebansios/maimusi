@@ -25,12 +25,12 @@ DIST="$ROOT/build/dist"
 NAME="$PRODUCT_FILE-$VERSION$RELEASE_FILE_SUFFIX"
 VERSION_DISPLAY="$VERSION${RELEASE_LABEL:+ $RELEASE_LABEL}"
 
-# Without the light model the Kiwi helper (arm64 only) is the sole engine.
-if [ -f "$APP/Contents/Resources/spacing.hspm" ] && lipo -archs "$APP/Contents/MacOS/HangulSpacing" | grep -q x86_64; then
+# Without the spacing model the Kiwi helper (arm64 only) has to space text.
+if [ -f "$APP/Contents/Resources/spacing.hctg" ] && lipo -archs "$APP/Contents/MacOS/HangulSpacing" | grep -q x86_64; then
     HOST_ARCHS="arm64,x86_64"; REQUIRE_ARM64=false
-    REQ_KO="macOS 13 Ventura 이상이 필요합니다. Apple Silicon(M1 이후) Mac을 권장하며, Intel Mac에서는 정확도가 낮은 내장 경량 엔진만 사용합니다."
-    REQ_EN="Requires macOS 13 Ventura or later. A Mac with Apple silicon (M1 or later) is recommended; Intel Macs use only the built-in light engine, which is less accurate."
-    REQ_README="Apple Silicon(M1 이후) Mac 권장. Intel Mac은 내장 경량 엔진만 사용(정확도 낮음)"
+    REQ_KO="macOS 13 Ventura 이상이 필요합니다. Apple Silicon(M1 이후) Mac을 권장하며, Intel Mac에서는 한자·기호 변환 후보가 나오지 않습니다."
+    REQ_EN="Requires macOS 13 Ventura or later. A Mac with Apple silicon (M1 or later) is recommended; Intel Macs do not get hanja and symbol candidates."
+    REQ_README="Apple Silicon(M1 이후) Mac 권장. Intel Mac에서는 한자·기호 후보 없음"
 else
     HOST_ARCHS="arm64"; REQUIRE_ARM64=true
     REQ_KO="Apple Silicon(M1 이후) Mac과 macOS 13 Ventura 이상이 필요합니다."

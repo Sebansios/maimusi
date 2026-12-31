@@ -38,5 +38,12 @@ if [ "$uid" != "0" ]; then
     # The input menu keeps its source list in memory; restart it (launchd
     # relaunches it immediately) so the new input method shows up.
     /bin/launchctl asuser "$uid" /usr/bin/sudo -u "$user" /usr/bin/killall TextInputMenuAgent 2>/dev/null || true
+    # An upgrade: go back to this input method if it was in use (see preinstall).
+    # A first installation never selects it.
+    selected="/var/run/@BUNDLE_ID@.selected"
+    if [ -f "$selected" ]; then
+        /bin/rm -f "$selected"
+        /bin/launchctl asuser "$uid" /usr/bin/sudo -u "$user" "$app/Contents/MacOS/HangulSpacing" --select || true
+    fi
 fi
 exit 0

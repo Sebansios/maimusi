@@ -44,22 +44,44 @@ of KS X 1001. Characters outside the subset are drawn by macOS font fallback.
 They ship in `Contents/Resources/Fonts/` and are registered for the input
 method process only; they are not installed into the system. The licence
 text with the copyright lines is in `Licenses/fonts/NotoCJK-OFL.txt`.
-## Spacing models trained on the NIKL corpora (모두의 말뭉치)
 
-이 프로그램의 띄어쓰기 모델은 국립국어원 「모두의 말뭉치」(지역어 말뭉치 2021, 일상 대화 말뭉치
-2020–2024, 메신저 말뭉치, 구어 말뭉치, 온라인 대화 말뭉치 2021, 온라인 게시 자료 말뭉치 2022,
-비출판물 말뭉치)를 이용하여 학습하였습니다.
+## Spacing model (`spacing.hctg`)
 
-The spacing models below were trained on corpora provided by the National
-Institute of Korean Language (NIKL), whose approval for publishing these
-results was granted on 2026-10-14. They contain numerical statistics and
-weights, not corpus text. They are not covered by any open-source licence and
-may only be redistributed as part of this software.
+The model that decides the spacing holds two parts: a word list and the
+weights of a neural network. It ships in `Contents/Resources/` on macOS, in
+the installation folder on Windows and in `/usr/lib/maimusi/` on Linux.
 
-| File | Use | Training data |
-|---|---|---|
-| `spacing.hspm` (macOS `Contents/Resources/`, Windows installation folder) | built-in light engine (Intel Macs, sandboxed Windows apps, and while the main engine loads) | NIKL regional dialect 2021, messenger, daily conversation 2021–2022 (about 30,000 sentences) |
-| `hangul_ime/models/boundary-refiner.npz` (macOS `Contents/Helpers/HangulEngine.app/...`, Windows `engine\_internal\`) | boundary refiner applied after Kiwi | the NIKL corpora listed above (about 660,000 sentences) |
+**Word list.** Built from the sources below and stored as hashes with word
+classes. This part is available under the Creative Commons
+Attribution-ShareAlike licence (CC BY-SA 4.0); the end user license agreement
+does not restrict it. The scripts that build it are in `tools/spacing/` of
+https://github.com/Sebansios/maimusi.
+
+| Source | Licence |
+|---|---|
+| 국립국어원 표준국어대사전, 우리말샘, 한국어기초사전 (National Institute of Korean Language), via https://github.com/spellcheck-ko/korean-dict-nikl | CC BY-SA 2.0 KR |
+| Titles of Korean Wikipedia and Wiktionary | CC BY-SA 4.0 |
+
+Changes: headwords and their inflected forms were grouped into classes; words
+found in the training text and words listed by the author were added.
+
+**Weights.** Trained on sentences from the sources below. They contain
+numbers, not text. They were fitted to the output of a larger model that
+started from KcELECTRA-base v2023 (MIT License, Copyright (c) 2021 Junbum Lee,
+https://github.com/Beomi/KcELECTRA); KcELECTRA itself is not included.
+
+| Source | Licence |
+|---|---|
+| Definitions and examples of the three dictionaries above | CC BY-SA 2.0 KR |
+| FineWeb-2 (Korean part), Hugging Face | ODC-By 1.0 |
+| KcBERT pre-training corpus, Junbum Lee | CC BY-SA 4.0 |
+| DC_inside_comments, Dasool | Apache-2.0 |
+| KorNLI, Kakao Brain | CC BY-SA 4.0 |
+| KLUE, KLUE team | CC BY-SA 4.0 |
+| K-MHaS, Lee et al. | CC BY-SA 4.0 |
+| Naver sentiment movie corpus (NSMC), Lucy Park | CC0 1.0 |
+| MASSIVE (Korean), Amazon.com Inc. or its affiliates | CC BY 4.0 |
+| Aya dataset (Korean part), Cohere Labs | Apache-2.0 |
 
 ## Kiwi engine helper (macOS `Contents/Helpers/HangulEngine.app`, Windows `engine\MaimusiEngine.exe`)
 

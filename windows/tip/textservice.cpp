@@ -1049,13 +1049,6 @@ void TextService::toggleAutoSpacing() {
     s.update([](Settings &edit) { edit.set("convertOnSpace", !edit.getBool("convertOnSpace")); });
 }
 
-void TextService::selectEngine(const char *engine) {
-    std::string value = engine;
-    Settings s;
-    s.update([&](Settings &edit) { edit.set("engine", value); });
-    EngineHub::shared().warmUp();
-}
-
 void TextService::forgetLastLearned() {
     Settings s;
     s.update([](Settings &edit) { edit.forgetLastLearned(); });

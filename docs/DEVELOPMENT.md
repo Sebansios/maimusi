@@ -48,13 +48,9 @@ python tools/dev.py tools     # 개발 도구 시험
 공통 시험은 제한된 학습 모델 없이 실행할 수 있습니다. 플랫폼별 배포 빌드는
 모델·글꼴 등 추가 입력이 필요할 수 있으며, 해당 이용 조건을 확인해야 합니다.
 macOS의 공개 소스 개발 번들은 [README](../README.md#빌드-macos)의 제한 모델 제외 구성을
-사용할 수 있습니다. 모델 변환 원본을 보유한 경우에만 다음 명령을 사용합니다.
+사용할 수 있습니다. 띄어쓰기 모델은 `build/models/spacing.hctg`에 둡니다([모델 안내](../models/README.md)).
 
-```sh
-python tools/convert_ngram_model.py <model.json> <morph_lex.json> -o build/models/nikl-morph.hspm
-```
-
-`MODEL`, `REFINER`, `FONTS` 옵션은 `macos/build.sh`, Windows의 대응 옵션은
+`MODEL`, `FONTS` 옵션은 `macos/build.sh`, Windows의 대응 옵션은
 [Windows 빌드 안내](../windows/README.md#빌드)를 참고하세요.
 학습 원문·제한 모델과 배포 패키지를 소스 Git에 추가하지 않습니다.
 
@@ -71,7 +67,7 @@ python tools/convert_ngram_model.py <model.json> <morph_lex.json> -o build/model
 fetch해 별도 브랜치로 가져옵니다. 강제 push나 자동 stash/pull을 하지 않습니다.
 
 공용 C ABI(`core/include/hangul_core.h`), 엔진 JSON 프로토콜,
-설정·단어장 파일 형식 변경은 모든 어댑터의 영향을 확인합니다.
+설정·사용자 사전 파일 형식 변경은 모든 어댑터의 영향을 확인합니다.
 OS별 동작을 공용 코어에 넣거나 UI를 다른 플랫폼에 그대로 복사하지 않습니다.
 리뷰에는 기준 커밋, 변경 이유, 공통 시험 결과, 각 OS의 실기 검증 여부를 적습니다.
 

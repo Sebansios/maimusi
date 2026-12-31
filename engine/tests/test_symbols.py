@@ -81,3 +81,12 @@ def test_consonants_can_only_be_enabled_explicitly_and_disabled_again():
     assert '★' not in items()
     with pytest.raises(ValueError):
         service.handle({'op':'configure', 'symbol_consonants':'true'})
+
+
+def test_core_knows_every_conversion_name():
+    """core/src/spacing/names.txt에 있는 이름은 띄지 않는다. 표를 바꾸면 이 파일도 다시 쓴다."""
+    from pathlib import Path
+    from hangul_ime.symbols import ALIASES, GROUPS
+    names = {name for name in (*ALIASES, *GROUPS) if len(name) > 1 and name != "..."}
+    listed = (Path(__file__).resolve().parents[2] / "core/src/spacing/names.txt").read_text(encoding="utf-8")
+    assert listed.split() == sorted(names)

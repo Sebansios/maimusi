@@ -4,6 +4,7 @@ from copy import deepcopy
 import re
 
 MODES = {"model": "모델 판단", "separate": "띄어 쓰기", "join": "허용 범위에서 붙이기"}
+AUXILIARY_MODES = {**MODES, "join_all": "모두 붙이기"}
 CATEGORIES = {"proper": "고유명사", "technical": "전문용어", "ambiguous_names": "구분이 필요한 성명", "compound": "개인 복합명사", "custom": "개인 예외"}
 RULES = {
     "auxiliaries": ("보조 용언 전체", "보다·주다·두다·만하다·듯하다 등 전체에 공통 적용 · 제47항"),
@@ -63,7 +64,7 @@ class SpacingPreferences:
         if type(self.enabled) is not bool:
             raise TypeError("자동 띄어쓰기: 참/거짓이 필요합니다")
         for key in RULES:
-            if getattr(self, key) not in MODES:
+            if getattr(self, key) not in (AUXILIARY_MODES if key == "auxiliaries" else MODES):
                 raise ValueError(f"띄어쓰기 {key}: 알 수 없는 방식입니다")
         if self.existing_spaces not in ("preserve", "normalize"):
             raise ValueError("기존 공백 처리 방식이 올바르지 않습니다")

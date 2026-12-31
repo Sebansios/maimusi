@@ -89,6 +89,11 @@ pub fn split_jong(c: char) -> Option<(char, char)> {
     JONG_COMBINE.iter().find(|&&(_, _, z)| z == c).map(|&(x, y, _)| (x, y))
 }
 
+/// Split a compound vowel into the two typed in order: ㅘ = ㅗ + ㅏ.
+pub fn split_vowel(c: char) -> Option<(char, char)> {
+    VOWEL_COMBINE.iter().find(|&&(_, _, z)| z == c).map(|&(x, y, _)| (x, y))
+}
+
 pub fn is_syllable(c: char) -> bool {
     let u = c as u32;
     (S_BASE..S_BASE + S_COUNT).contains(&u)

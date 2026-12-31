@@ -76,13 +76,13 @@ payload:
 {
   "format": "maimusi-update", "version": 1,
   "platform": "macos", "channel": "stable",
-  "product": "0.5.4", "label": "", "build": 33,
+  "product": "0.6.0", "label": "", "build": 37,
   "published": "2026-11-20",
   "notes": ["한 줄 설명", "…"],
   "page": "https://mms.sebansios.com/",
   "minimum_os": "13.0",
   "architectures": ["arm64", "x86_64"],
-  "file": {"name": "Maimusi-0.5.4.pkg", "url": "https://dl.sebansios.com/maimusi/Maimusi-0.5.4.pkg",
+  "file": {"name": "Maimusi-0.6.0.pkg", "url": "https://dl.sebansios.com/maimusi/Maimusi-0.6.0.pkg",
            "bytes": 115377837, "sha256": "<소문자 16진 64자>"}
 }
 ```
@@ -115,7 +115,7 @@ payload:
 1. 설치 파일(pkg·zip·exe)을 R2 `maimusi/maimusi/<이름>`에 올리고 공개 주소에서 받아 SHA-256을 대조한다.
    Cloudflare가 `.zip`과 `.exe`를 하루 동안 캐시하므로, 같은 이름을 덮어쓰거나 지워도 이전 파일이 계속 나갈 수 있다.
    파일을 바꿔야 하면 캐시도 비우고, HEAD가 아니라 실제로 내려받아 확인한다. 받은 파일로 개인정보 검사를 한 번 더 한다.
-2. `python3 tools/publish_update.py --platform macos --key /path/to/signing-key.key --file build/dist/Maimusi-0.5.4.pkg --notes notes.txt`
+2. `python3 tools/publish_update.py --platform macos --key /path/to/signing-key.key --file build/dist/Maimusi-0.6.0.pkg --notes notes.txt`
    - 공개 주소의 설치 파일이 로컬과 같지 않으면 멈춘다.
    - 지금 올라가 있는 업데이트 정보보다 빌드가 높지 않으면 멈춘다(설명만 고칠 때 `--allow-same-build`).
    - 서명해 `build/dist/update/macos.json`에 쓰고 도구·빌드한 앱 양쪽 규칙으로 검증한다. 여기까지는 올리지 않는다.
@@ -129,9 +129,9 @@ payload:
 ```sh
 K=/path/to/signing-key.key
 python3 tools/update_manifest.py sign --platform macos \
-  --file build/dist/Maimusi-0.5.4.pkg --key "$K" --notes notes.txt \
+  --file build/dist/Maimusi-0.6.0.pkg --key "$K" --notes notes.txt \
   --minimum-os 13.0 --out build/dist/update/macos.json
-python3 tools/update_manifest.py verify build/dist/update/macos.json --file build/dist/Maimusi-0.5.4.pkg
+python3 tools/update_manifest.py verify build/dist/update/macos.json --file build/dist/Maimusi-0.6.0.pkg
 # 앱과 같은 규칙인지(빌드한 앱으로):
 build/macos.noindex/HangulSpacing.app/Contents/MacOS/HangulSpacing --verify-update build/dist/update/macos.json packaging/update-keys.json
 ```

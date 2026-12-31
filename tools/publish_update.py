@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """서명된 업데이트 정보를 순서대로 만들고 올린다(docs/UPDATES.md 「출시 순서」).
 
-  python3 tools/publish_update.py --platform macos --key /path/to/signing-key.key --file build/dist/Maimusi-0.5.4.pkg --notes notes.txt [--publish]
+  python3 tools/publish_update.py --platform macos --key /path/to/signing-key.key --file build/dist/Maimusi-0.6.0.pkg --notes notes.txt [--publish]
 
 1. 설치 파일이 공개 주소(dl.sebansios.com/maimusi/<이름>)에 이미 있고 크기·SHA-256이 같은지 확인한다.
    없거나 다르면 멈춘다. 업데이트 정보가 먼저 올라가면 앱이 받을 수 없는 파일을 알리게 된다.

@@ -49,18 +49,6 @@ class SettingsGuiTest(unittest.TestCase):
                 self.assertEqual([a for a in calls if a[1] == 'enable'], [['/fake/gnome-extensions', 'enable', 'maimusi@sebansios.com']])
                 window.destroy()
 
-    def test_unavailable_light_model_can_return_to_kiwi(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = SettingsStore(Path(directory) / 'settings.json')
-            store.update(lambda data: data.update(engine='light'))
-            with patch.dict(sys.modules, {'adapter': SimpleNamespace(light_model_available=lambda: False)}):
-                window = Preferences(store=store)
-            window.show_all()
-            self.assertEqual(window.controls['engine'].get_active_id(), 'light')
-            window.controls['engine'].set_active_id('kiwi')
-            self.assertEqual(store.load()['engine'], 'kiwi')
-            window.destroy()
-
     def test_update_page_shows_the_version_and_opens_the_package(self):
         import platform_services
         found = {'status': 'available', 'version': '0.5.4', 'build': 40, 'notes': ['첫째 줄'], 'release': object()}
@@ -106,6 +94,9 @@ class SettingsGuiTest(unittest.TestCase):
             window.controls['rule.auxiliaries'].set_active_id('join')
             while Gtk.events_pending(): Gtk.main_iteration()
             self.assertEqual(store.load()['rule.auxiliaries'], 'join')
+            window.controls['rule.auxiliaries'].set_active_id('join_all')
+            while Gtk.events_pending(): Gtk.main_iteration()
+            self.assertEqual(store.load()['rule.auxiliaries'], 'join_all')
             store.update(lambda data: data.update({'convertOnSpace': True}))
             window.poll_settings()
             self.assertTrue(window.controls['convertOnSpace'].get_active())

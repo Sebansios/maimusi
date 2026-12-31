@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from copy import deepcopy
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "engine"))
@@ -18,10 +17,8 @@ def main():
         "build/macos.noindex/HangulSpacing.app/Contents/Helpers/"
         "HangulEngine.app/Contents/MacOS/HangulEngine"))
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--require-refiner", action="store_true")
     args = parser.parse_args()
     service = Service()
-    source_refiner_started = deepcopy(service.spacer.refiner_info)
     requests, expected, sources = [], [], []
 
     def enqueue(request):
@@ -43,8 +40,6 @@ def main():
         enqueue(dict(op="configure", spacing={"compound": "join"} if name == "compound_cases.json" else {}))
         for row in rows:
             enqueue(dict(op="space", text=row["source"]))
-    # Exercise the explicit compound style and the learned default separately:
-    # an explicit compound preference intentionally uses the legacy path.
     enqueue(dict(op="space", text="학교 도서관 열람 시간 안내 " * 200))
     enqueue(dict(op="configure", spacing={}))
     enqueue(dict(op="space", text="오늘학교에가서책을읽었다.친구와이야기도나누었다." * 120))
@@ -67,22 +62,10 @@ def main():
     ready = bool(replies and replies[0].get("op") == "ready" and replies[0].get("ok"))
     actual = replies[1:] if ready else replies
     mismatches = [i + 1 for i, (want, got) in enumerate(zip(expected, actual)) if want != got]
-    source_refiner_finished = service.spacer.refiner_info
-    frozen_refiner = replies[0].get("refiner") if ready else None
-    frozen_refiner_finished = actual[-1].get("refiner") if actual else None
-    refiner_matched = (source_refiner_started == source_refiner_finished == frozen_refiner
-                       == frozen_refiner_finished
-                       and source_refiner_finished.get("status") != "error")
-    if args.require_refiner:
-        refiner_matched = refiner_matched and source_refiner_finished.get("loaded") is True
     matched = (ready and run.returncode == 0 and len(actual) == len(expected)
-               and not mismatches and refiner_matched)
+               and not mismatches)
     report = dict(passed=matched, ready=ready, returncode=run.returncode,
                   requests=len(expected), replies=len(actual), mismatch_ids=mismatches,
-                  refiner_required=args.require_refiner, refiner_identity_matched=refiner_matched,
-                  source_refiner_started=source_refiner_started,
-                  source_refiner_finished=source_refiner_finished, frozen_refiner=frozen_refiner,
-                  frozen_refiner_finished=frozen_refiner_finished,
                   helper_sha256=hashlib.sha256(args.helper.read_bytes()).hexdigest(),
                   fixture_sources=sources,
                   note="Source/frozen parity, not an accuracy estimate or installed-IME UI test.")

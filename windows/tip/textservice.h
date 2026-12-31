@@ -79,7 +79,6 @@ public:
     void segmentAction(uint32_t key);
     void openSettings();
     void toggleAutoSpacing();
-    void selectEngine(const char *engine);
     void forgetLastLearned();
 
 private:

@@ -6,7 +6,7 @@ TSF(Text Services Framework) 입력기다. 코어(`core/`)와 찰떡 엔진(`eng
 |---|---|---|
 | `MaimusiTIP.dll` (x64, x86, arm64) | `tip/` | 텍스트 서비스. 각 앱 안에 올라가 키를 코어 세션에 넘기고 조합을 문서에 반영한다 |
 | `MaimusiSettings.exe` | `settings/` | 설정 창. `--register-user`/`--unregister-user`로 사용자 입력 방법 목록에 더하고 뺀다 |
-| `MaimusiEngine.exe` | `build_engine.ps1` | 찰떡(Kiwi) 엔진. 사용자당 하나만 떠서 모든 앱이 named pipe로 함께 쓴다 |
+| `MaimusiEngine.exe` | `build_engine.ps1` | 변환 후보를 찾는 엔진 프로세스(Kiwi). 사용자당 하나만 떠서 모든 앱이 named pipe로 함께 쓴다 |
 | 설치 프로그램 | `installer/`, `package.ps1` | Inno Setup. 버전마다 별도 폴더에 설치하고 `regsvr32`로 등록한다 |
 
 ## 동작
@@ -17,16 +17,16 @@ TSF(Text Services Framework) 입력기다. 코어(`core/`)와 찰떡 엔진(`eng
 - 나머지 키 동작은 macOS 판과 같다(README의 사용법). 선택 텍스트 재편집은 `Ctrl+Shift+R`.
 - **Shift+Space**는 일반 두벌식처럼 친 그대로(자동 띄어쓰기 없이) 확정하고 공백을 넣는다(0.5.3, 공용 코어). 설정 「직접 넣은 공백」은 없앴고 `rule.existing_spaces`는 기본값 그대로 엔진에 보낸다.
 - **경계 조정**은 ⇧←(줄이기)·⇧→(늘리기) 두 키다. 후보 창 아래 줄에 키캡과 이름으로 보이고 지금 쓸 수 없는 쪽은 흐리게 둔다. 늘리기로 다음 어절을 다 가져오면 합쳐지고, 앞 어절과는 ←로 옮긴 뒤 ⇧→(`docs/SEGMENT_EDITING.md`). 코어의 `HC_KEY_MERGE_*`는 C ABI 호환 때문에 남아 있다.
-- **경계 기억**: 고쳐 확정하면 한 번에 기억한다. 확정할 때 문서의 InputScope(`GUID_PROP_INPUTSCOPE`)가 암호·PIN·메일·로그인 이름·URL·숫자·전화번호·한 글자 칸이면 학습을 요청하지 않는다(조합을 시작할 때 읽음, `TextService::readInputScope`). 기억한 띄어쓰기가 쓰인 문장은 후보 창 아래 줄 오른쪽에 「기억한 띄어쓰기」로 알리고, 입력 표시기 메뉴의 「방금 기억한 띄어쓰기 잊기 (…)」(기억한 게 있을 때만)와 설정의 기억 목록에서 하나씩 지운다. 마지막으로 기억한 것은 설정의 `lastLearned`에 둔다.
+- **경계 기억**: 고쳐 확정하면 한 번에 기억한다. 확정할 때 문서의 InputScope(`GUID_PROP_INPUTSCOPE`)가 암호·PIN·메일·로그인 이름·URL·숫자·전화번호·한 글자 칸이면 학습을 요청하지 않는다(조합을 시작할 때 읽음, `TextService::readInputScope`). 기억한 띄어쓰기가 쓰인 문장은 후보 창 아래 줄 오른쪽에 「기억한 띄어쓰기」로 알리고, 입력 표시기 메뉴의 「마지막으로 기억한 띄어쓰기 삭제 (…)」(기억한 게 있을 때만)와 설정의 기억 목록에서 하나씩 지운다. 마지막으로 기억한 것은 설정의 `lastLearned`에 둔다.
 - **훈음으로 한자 찾기**(선택, 기본 꺼짐, 설정 `hanjaGlossSearch` → `configure`의 `hanja_gloss`): 「살찔비」 → 肥, 「배울학학교교」 → 學校.
-- **단어장**(`common/wordbook.cpp`, 형식 `docs/WORDBOOK.md`): 설정에서 내보내기·가져오기(가져오기는 더하기만), 「기기 사이에 단어장 맞추기」로 고른 폴더의 `Maimusi\maimusi-wordbook-<deviceID>.json`. 맞추는 때는 설정 앱을 열 때와 「지금 맞추기」, 단어·기억이 바뀐 3초 뒤(그 앱의 입력기나 설정 앱), 입력하는 앱의 입력기가 포커스를 받을 때 마지막으로 맞춘 지 5분이 지났으면. `Local\MaimusiWordbookSync`로 한 번에 하나만 하고 `settings.json`은 쓰기 직전에 다시 읽어 합친다. 입력기의 백그라운드 작업은 DLL 참조를 쥔 스레드에서 하므로 앱이 텍스트 서비스를 내려도 DLL이 먼저 내려가지 않는다. 자체 시험: `MaimusiSettings.exe --test-wordbook [폴더]`.
-- **설정 「띄어쓰기 규칙」의 예문**: 설정 앱이 엔진 파이프로 `space` 요청에 지금 규칙(`spacing`)을 실어 보낸다. 엔진이 떠 있지 않으면 설정 앱이 띄운다(찰떡 엔진이 있을 때).
+- **사용자 사전**(`common/wordbook.cpp`, 형식 `docs/WORDBOOK.md`): 설정에서 내보내기·가져오기(가져오기는 더하기만), 「사용자 사전 동기화」로 고른 폴더의 `Maimusi\maimusi-wordbook-<deviceID>.json`. 동기화하는 때는 설정 앱을 열 때와 「지금 동기화」, 단어·기억이 바뀐 3초 뒤(그 앱의 입력기나 설정 앱), 입력하는 앱의 입력기가 포커스를 받을 때 마지막으로 동기화한 지 5분이 지났으면. `Local\MaimusiWordbookSync`로 한 번에 하나만 하고 `settings.json`은 쓰기 직전에 다시 읽어 합친다. 입력기의 백그라운드 작업은 DLL 참조를 쥔 스레드에서 하므로 앱이 텍스트 서비스를 내려도 DLL이 먼저 내려가지 않는다. 자체 시험: `MaimusiSettings.exe --test-wordbook [폴더]`.
+- **설정 「띄어쓰기 규칙」의 예문**: 설정 앱이 같은 코어와 모델로 지금 규칙을 적용해 바로 보인다.
 - **TSF 앱**(Chrome·Edge·Electron 앱·Firefox·Office·메모장·VS Code 등)에서는 문장 전체가 밑줄 친 조합으로 문서 안에 표시된다.
 - **IMM32 앱**(일반 EDIT 컨트롤, `WM_IME_*`를 직접 처리하는 메신저·워드프로세서 등. 문맥 상태가 `TS_SS_TRANSITORY`이면서 Chromium류처럼 `TS_SS_NOHIDDENTEXT`가 없거나 IMM 연결 계층의 상위 동적 플래그가 있는 경우로 판별)은 Windows의 IMM 연결 계층(CUAS)이 한국어 조합을 「확정 문자열 + 조합 중인 한 글자」로만 전달한다. 띄어쓰기 전 문장을 문서에 넣으면 앞부분이 즉시 확정되므로, 이런 앱에서는 입력 중인 문장을 커서 옆 작은 창에 보여 주고 확정할 때 문서에 넣는다.
-- 엔진: 찰떡 엔진이 준비되기 전이나 응답이 0.6초를 넘으면 경량 모델(`spacing.hspm`, 있으면)이 대신 띄어쓴다. 경량 모델이 없으면 첫 Space는 엔진이 뜰 때까지 최대 5초 기다린다.
+- 띄어쓰기는 입력기 DLL 안의 찰떡 엔진이 한다(`spacing.hctg`를 메모리에 매핑, 여러 앱이 나눠 씀). `MaimusiEngine.exe`는 변환 후보와 경계 학습만 맡고, 후보를 끄면 띄우지 않는다.
 - 엔진 파이프(`\\.\pipe\Maimusi.Engine.<사용자 SID>`)는 소유자가 사용자이고, 사용자·SYSTEM과 AppContainer(ALL APPLICATION PACKAGES, ALL RESTRICTED APPLICATION PACKAGES)만 열 수 있으며 원격 연결을 거부한다. AppContainer에는 데이터 읽기·쓰기와 소유자 확인에 필요한 권한만 주고 파이프 인스턴스 생성 권한은 주지 않는다. 무결성 레이블은 중간(medium)이다.
 - 입력기는 파이프의 소유자가 자기 사용자이고 레이블이 중간 이상일 때만 입력을 보낸다. 낮은 무결성 프로세스도 같은 사용자 소유로 같은 이름의 파이프를 만들 수 있지만 레이블은 낮음으로만 붙으므로 가로챌 수 없다(AppContainer는 전역 이름의 파이프를 만들지 못한다). 엔진은 설정 시간(기본 20분) 동안 요청이 없으면 스스로 끝난다.
-- **샌드박스 앱**(시작 메뉴 검색창 `SearchHost`, 스토어 앱 등 AppContainer): 엔진을 띄우지는 않지만, 다른 앱에서 입력할 때 시작된 엔진이 떠 있으면 그것을 쓴다. 엔진은 연결한 프로세스의 토큰을 보고, AppContainer·낮은 무결성·제한 토큰이면 띄어쓰기·후보·상태 확인만 받고 설정 변경(`configure`)과 경계 학습(`learn`)은 거부한다. 엔진이 꺼져 있으면 경량 엔진을 쓴다. AppContainer가 아닌 낮은 무결성 프로세스는 파이프 레이블 때문에 접속하지 못하고 경량 엔진을 쓴다.
+- **샌드박스 앱**(시작 메뉴 검색창 `SearchHost`, 스토어 앱 등 AppContainer): 엔진을 띄우지는 않지만, 다른 앱에서 입력할 때 시작된 엔진이 떠 있으면 그것을 쓴다. 엔진은 연결한 프로세스의 토큰을 보고, AppContainer·낮은 무결성·제한 토큰이면 후보·상태 확인만 받고 설정 변경(`configure`)과 경계 학습(`learn`)은 거부한다. AppContainer가 아닌 낮은 무결성 프로세스는 파이프 레이블 때문에 접속하지 못해 변환 후보가 로마자·전각뿐이다. 띄어쓰기는 어디서나 DLL 안에서 한다. 다만 샌드박스 앱이 읽는 설정 사본에는 사용자 단어와 기억한 띄어쓰기가 없어 적용되지 않는다.
 - 설정 파일: `%APPDATA%\Maimusi\settings.json`. AppContainer는 이 파일을 읽지 못하므로, 저장할 때마다(그리고 일반 앱의 입력기가 설정을 읽을 때 다르면) 사용자 단어·학습한 경계·단어장 기록(`wordbookStamps`, `lastLearned`)·동기화 상태(`syncFolder`, `deviceID`, `syncLast`, `syncError`)를 뺀 설정 사본을 `HKCU\Software\Maimusi\Sandbox`의 `Settings`(JSON 문자열)에 쓰고, 이 키만 AppContainer가 읽을 수 있게 한다. 샌드박스 앱에서는 이 사본을 읽으며, 입력 표시기 메뉴의 설정 항목은 바꿀 수 없게 흐리게 표시한다. 진단 로그는 `HKCU\Software\Maimusi\DebugLog`(DWORD)=1일 때만 `%LOCALAPPDATA%\Maimusi\debug.log`에 쓰며, 입력한 글자는 기록하지 않는다.
 
 ## 화면
@@ -43,7 +43,7 @@ Windows 11 on Arm에서는 네이티브 ARM64 앱과 에뮬레이션되는 x64 �
 
 - 「pure forwarder」(내보내기만 아키텍처별 DLL로 넘기는 작은 ARM64X DLL)는 쓰지 않는다. 넘겨받을 DLL을 이름으로만 찾으므로 앱 폴더·System32가 아닌 설치 폴더에서는 찾는 경로가 보장되지 않고, `regsvr32`가 넘겨받은 ARM64 DLL의 경로를 등록해 x64 앱이 불러오지 못한다.
 - 설치 프로그램은 하나다. ARM64에서는 `{sys}\regsvr32.exe`(네이티브 ARM64)로 `arm64\`를, `{syswow64}`로 `x86\`을 등록하고 `x64\`는 등록하지 않는다. x64 Windows에서는 `arm64\`를 등록하지 않는다.
-- 설정 프로그램과 찰떡 엔진(`MaimusiEngine.exe`)은 x64로 두고 ARM64에서는 에뮬레이션으로 실행한다. 그래서 ARM64에서는 Windows 11(빌드 22000) 이상이 필요하다(Windows 10 on Arm에는 x64 에뮬레이션이 없음). 경량 엔진(Rust 코어)은 DLL 안에서 네이티브로 돈다. kiwipiepy는 `win_arm64` 휠을 내지 않아(2026-10 기준 0.24.0까지 `win32`·`win_amd64`뿐) 네이티브 엔진은 아직 만들 수 없다.
+- 설정 프로그램과 엔진 프로세스(`MaimusiEngine.exe`)는 x64로 두고 ARM64에서는 에뮬레이션으로 실행한다. 그래서 ARM64에서는 Windows 11(빌드 22000) 이상이 필요하다(Windows 10 on Arm에는 x64 에뮬레이션이 없음). 띄어쓰기(Rust 코어)는 DLL 안에서 네이티브로 돈다. kiwipiepy는 `win_arm64` 휠을 내지 않아(2026-10 기준 0.24.0까지 `win32`·`win_amd64`뿐) 네이티브 엔진은 아직 만들 수 없다.
 - 링크할 때 나오는 `LNK4279`(`SetFilePointerEx`의 출구 썽크를 Rust std는 `i8`, UCRT는 `m8`로 표기)는 둘 다 8바이트 값을 정수 레지스터로 넘기는 같은 호출이라 무시해도 된다.
 
 ARM64 실기에서 확인할 것(x64 PC에서는 빌드와 `dumpbin /headers`의 `AA64 machine (ARM64) (ARM64X)`까지만 확인할 수 있다):
@@ -51,19 +51,19 @@ ARM64 실기에서 확인할 것(x64 PC에서는 빌드와 `dumpbin /headers`의
 1. 설치 후 `HKLM\SOFTWARE\Classes\CLSID\{1A36DDCD-…}\InprocServer32`가 `<버전>\arm64\MaimusiTIP.dll`, `WOW6432Node` 쪽이 `<버전>\x86\MaimusiTIP.dll`인지.
 2. 네이티브 ARM64 앱(메모장, Edge 등)·x64 에뮬레이션 앱(x64 전용 앱, `tsf_harness.exe` x64 빌드)·x86 앱(`tsf_harness32.exe`)에서 각각 입력과 띄어쓰기(`--rich` 17개 시나리오: ARM64 빌드는 `vcvarsall x64_arm64`로 같은 시험을 빌드).
 3. 세 종류 앱 모두에서 한/영 키, 오른쪽 Alt 한/영 설정, 작업 표시줄 `가`/`A` 표시기.
-4. 찰떡 엔진이 에뮬레이션으로 시작되고(작업 관리자의 `MaimusiEngine.exe`, 아키텍처 x64) 세 종류 앱이 같은 엔진을 함께 쓰는지, 경량 모델 대체(엔진 시작 전 첫 Space).
+4. 엔진 프로세스가 에뮬레이션으로 시작되고(작업 관리자의 `MaimusiEngine.exe`, 아키텍처 x64) 세 종류 앱이 같은 엔진을 함께 쓰는지, 엔진이 뜨기 전에도 첫 Space로 띄어 쓰는지.
 5. 후보 창(프리셋별 모양·그림자·클릭)·설정 창, 업데이트 설치(열린 앱이 이전 폴더를 쓰는 동안 새 판 설치)와 제거.
 
 ## 빌드
 
-필요: Visual Studio 2022 이상의 C++ 데스크톱 개발(MSVC, Windows SDK)과 「MSVC ARM64/ARM64EC 빌드 도구」 구성 요소(`Microsoft.VisualStudio.Component.VC.Tools.ARM64`), Rust(`x86_64-pc-windows-msvc`, `i686-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `arm64ec-pc-windows-msvc`), Python, Inno Setup 6.3 이상. 찰떡 엔진을 넣으려면 `engine/requirements.lock`을 설치한 Python 3.13.
+필요: Visual Studio 2022 이상의 C++ 데스크톱 개발(MSVC, Windows SDK)과 「MSVC ARM64/ARM64EC 빌드 도구」 구성 요소(`Microsoft.VisualStudio.Component.VC.Tools.ARM64`), Rust(`x86_64-pc-windows-msvc`, `i686-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `arm64ec-pc-windows-msvc`), Python, Inno Setup 6.3 이상. 변환 후보 엔진을 넣으려면 `engine/requirements.lock`을 설치한 Python 3.13.
 
 ```powershell
 rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc aarch64-pc-windows-msvc arm64ec-pc-windows-msvc
 py -3.13 -m venv build\venv-engine
 build\venv-engine\Scripts\python -m pip install -r engine\requirements.lock
 powershell -ExecutionPolicy Bypass -File windows\build.ps1 -EnginePython build\venv-engine\Scripts\python.exe `
-    [-Model build\models\nikl-morph.hspm] [-Refiner build\models\refiner-public]
+    [-Model build\models\spacing.hctg]
 powershell -ExecutionPolicy Bypass -File windows\package.ps1
 ```
 

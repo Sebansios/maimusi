@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from settings_store import SettingsStore, SettingsError, session_options, engine_options
+from settings_store import SettingsStore, SettingsError, session_options, engine_options, rules_text
 
 
 def increment(path):
@@ -24,14 +24,30 @@ class SettingsTest(unittest.TestCase):
 
     def test_defaults_and_engine_contract(self):
         d = self.store.load()
-        self.assertEqual(d['engine'], 'kiwi')
         self.assertEqual(session_options(d)['convert_on_space'], '1')
+        self.assertEqual(session_options(d)['rejoin_after_backspace'], '1')
+        self.assertEqual(session_options(dict(d, rejoinAfterBackspace=False))['rejoin_after_backspace'], '0')
+        self.assertEqual(session_options(d)['roman_mccune'], '1939')
+        self.assertEqual(session_options(dict(d, romanMcCune='north'))['roman_mccune'], 'north')
         self.assertEqual(engine_options(d)['spacing']['auxiliaries'], 'separate')
         self.store.update(lambda s: s.update({'convertOnSpace': False, 'hanjaForms': 'ks'}))
         d = self.store.load()
         self.assertEqual(session_options(d)['convert_on_space'], '0')
         self.assertEqual(engine_options(d)['hanja_forms'], 'ks')
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_rules_for_the_core(self):
+        d = dict(self.store.load(), userWords=['찰떡엔진'], learnedBoundaries=[{'compact': '먹어버렸다', 'spaced': '먹어 버렸다'}])
+        lines = rules_text(engine_options(d)['spacing']).split('\n')
+        self.assertIn('auxiliaries\tseparate', lines)
+        self.assertIn('existing_spaces\tpreserve', lines)
+        self.assertEqual(lines[-2:], ['word\t찰떡엔진', 'learned\t먹어버렸다\t먹어 버렸다'])
+
+    def test_light_engine_of_older_versions(self):
+        self.store.update(lambda s: s.update(engine='light'))
+        d = self.store.load()
+        self.assertNotIn('engine', d)
+        self.assertFalse(d['candidatesEnabled'])
 
     def test_concurrent_writers(self):
         processes = [multiprocessing.get_context('spawn').Process(target=increment, args=(self.path,)) for _ in range(4)]

@@ -62,3 +62,19 @@ def test_article47(spacer, rule, allowed):
     source = rule.replace(" ", "")
     assert spacer.space(source, SpacingPreferences(auxiliaries="separate")) == rule
     assert spacer.space(source, SpacingPreferences(auxiliaries="join")) == (allowed or rule)
+
+
+@pytest.mark.parametrize("source,expected", [
+    ("꼭 확인해 주세요", "꼭 확인해주세요"),
+    ("강물에 떠내려가 버렸다", "강물에 떠내려가버렸다"),
+    ("적어 둘 만하다", "적어둘만하다"),
+    ("먹고 있다", "먹고 있다"),
+    ("가지 않는다", "가지 않는다"),
+])
+def test_every_auxiliary_can_be_joined(spacer, source, expected):
+    assert spacer.space(source.replace(" ", ""), SpacingPreferences(auxiliaries="join_all")) == expected
+
+
+def test_join_all_belongs_to_auxiliaries_only():
+    with pytest.raises(ValueError):
+        SpacingPreferences(compound="join_all").validate()

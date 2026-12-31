@@ -40,8 +40,8 @@ std::vector<Preset> makePresets() {
     // Same order, names and values as macOS (CandidateTheme.presets).
     std::vector<Preset> p;
     p.push_back({"glass", L"유리",
-                 L"밝은 반투명 바탕과 빛 테두리, 연속 곡률 모서리. macOS의 Liquid Glass에 맞춘 모양(Windows에서는 뒤 화면을 "
-                 L"흐리게 비추지 않는다)",
+                 L"밝은 반투명 바탕과 빛 테두리, 연속 곡률 모서리. macOS의 Liquid Glass에 해당하는 테마(Windows에서는 "
+                 L"배경 흐림 효과 없음)",
                  make(Corner::Squircle, 18, Backdrop::Glass, 16, 10)});
     p.push_back({"lacquer", L"옻칠", L"흑칠 바탕에 주칠 선택, 한지색 글자",
                  solid(Corner::Squircle, 12, "#120C0AF7", "#2E201A", Family::Sans, 15, "#E8DAC2", "#8E7A68",
@@ -68,7 +68,7 @@ std::vector<Preset> makePresets() {
     Theme classic = make(Corner::Rounded, 6, Backdrop::Menu, 15, 4);
     classic.family = Family::System;
     classic.showHint = true;
-    p.push_back({"classic", L"기본(0.5.2)", L"0.5.2까지 macOS 후보 창의 모양", classic});
+    p.push_back({"classic", L"기본(0.5.2)", L"0.5.2까지 macOS 후보 창의 테마", classic});
     return p;
 }
 

@@ -15,7 +15,7 @@ struct CandidateContent {
     /// 설정 미리보기와 시안 그림에 쓰는 예.
     static let sample = CandidateContent(
         items: ["學校", "학교", "🏫", "學敎", "hakgyo", "hakkyo"],
-        notes: ["배울 학, 학교 교", "", "이모지", "배울 학, 가르침 교", "로마자 2000", "매큔-라이샤워"],
+        notes: ["배울 학, 학교 교", "", "이모지", "배울 학, 가르침 교", "로마자 표기법", "매큔–라이샤워"],
         selected: 0,
         segmentActions: UInt32(HC_SEGMENT_SHRINK | HC_SEGMENT_EXPAND))
 }

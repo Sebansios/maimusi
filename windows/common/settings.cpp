@@ -36,14 +36,17 @@ constexpr double kRemovedKeptSeconds = 365 * 86400.0;
 
 Json defaults() {
     Json d = Json::object();
-    d.set("engine", "kiwi");
     d.set("convertOnSpace", true);
     d.set("spaceInConversion", "cycle");
     d.set("enterPassesThrough", false);
     d.set("spaceImplicitCommits", true);
+    d.set("rejoinAfterBackspace", true);
     d.set("candidatesEnabled", true);
     d.set("hanjaForms", "education");
     d.set("hanjaPresentation", "hanja");
+    d.set("romanRevised", "pronunciation");
+    d.set("romanMcCune", "1939");
+    d.set("romanYale", "wu");
     d.set("symbolConsonants", false);
     d.set("hanjaGlossSearch", false);
     // Candidate window look, as on macOS (common/candidatetheme.h).
@@ -231,6 +234,12 @@ bool Settings::load(bool setAsideBroken) {
     Json parsed;
     if (Json::parse(text, parsed) && parsed.isObject()) {
         values_ = std::move(parsed);
+        // The light engine of versions up to 0.5.4 meant: do not start the
+        // engine process. Keep that; a later choice in the settings wins.
+        if (values_["engine"].asString() == "light") {
+            values_.set("engine", "");
+            values_.set("candidatesEnabled", false);
+        }
         return true;
     }
     if (!setAsideBroken) return false;
@@ -347,8 +356,6 @@ double Settings::getNumber(const std::string &key) const {
 }
 
 void Settings::set(const std::string &key, Json value) { values_.set(key, std::move(value)); }
-
-std::string Settings::engine() const { return getString("engine") == "light" ? "light" : "kiwi"; }
 
 std::vector<std::string> Settings::userWords() const { return strings(values_["userWords"]); }
 
@@ -544,6 +551,10 @@ std::vector<std::pair<std::string, std::string>> Settings::sessionOptions() cons
         {"space_in_conversion", getString("spaceInConversion") == "commit" ? "commit" : "cycle"},
         {"enter_passes_through", getBool("enterPassesThrough") ? "1" : "0"},
         {"space_implicit_commits", getBool("spaceImplicitCommits") ? "1" : "0"},
+        {"rejoin_after_backspace", getBool("rejoinAfterBackspace") ? "1" : "0"},
+        {"roman_revised", getString("romanRevised")},
+        {"roman_mccune", getString("romanMcCune")},
+        {"roman_yale", getString("romanYale")},
     };
 }
 
@@ -558,6 +569,15 @@ Json Settings::spacingRules() const {
     spacing.set("words", stringArray(userWords()));
     spacing.set("learned", boundaryArray(learned()));
     return spacing;
+}
+
+std::string Settings::rulesText() const {
+    std::string out;
+    for (const char *name : {"auxiliaries", "compound", "number_units", "existing_spaces"})
+        out += std::string(name) + "\t" + getString(std::string("rule.") + name) + "\n";
+    for (const std::string &word : userWords()) out += "word\t" + word + "\n";
+    for (const LearnedBoundary &b : learned()) out += "learned\t" + b.compact + "\t" + b.spaced + "\n";
+    return out;
 }
 
 Json Settings::engineOptions() const {

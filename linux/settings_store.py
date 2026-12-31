@@ -12,9 +12,11 @@ MAX_BYTES = 4 * 1024 * 1024
 MAX_WORDS = 5000
 MAX_LEARNED = 2000
 DEFAULTS = {
-    'engine': 'kiwi', 'convertOnSpace': True, 'spaceInConversion': 'cycle',
+    'convertOnSpace': True, 'spaceInConversion': 'cycle',
     'enterPassesThrough': False, 'spaceImplicitCommits': True, 'candidatesEnabled': True,
+    'rejoinAfterBackspace': True,
     'hanjaForms': 'education', 'hanjaPresentation': 'hanja', 'symbolConsonants': False,
+    'romanRevised': 'pronunciation', 'romanMcCune': '1939', 'romanYale': 'wu',
     'hanjaGlossSearch': False, 'idleUnloadMinutes': 20, 'rule.auxiliaries': 'separate',
     'rule.compound': 'model', 'rule.number_units': 'model', 'rule.existing_spaces': 'preserve',
     'rememberBoundaries': True, 'candidatePreset': 'glass', 'candidateTextSize': 'normal',
@@ -26,10 +28,13 @@ DEFAULTS = {
     'rightAltToggles': True, 'updateSkippedBuild': 0,
 }
 _ENUMS = {
-    'engine': {'kiwi', 'light'}, 'spaceInConversion': {'cycle', 'commit'},
+    'spaceInConversion': {'cycle', 'commit'},
     'hanjaForms': {'education', 'ks'},
     'hanjaPresentation': {'hanja', 'hangul_hanja', 'hanja_hangul', 'hangulhanja'},
-    'rule.auxiliaries': {'separate', 'join', 'model'}, 'rule.compound': {'separate', 'join', 'model'},
+    'romanRevised': {'pronunciation', 'hyphen', 'spelling'},
+    'romanMcCune': {'1939', '1984', '1984plain', 'north'},
+    'romanYale': {'wu', 'u'},
+    'rule.auxiliaries': {'separate', 'join', 'join_all', 'model'}, 'rule.compound': {'separate', 'join', 'model'},
     'rule.number_units': {'separate', 'join', 'model'}, 'rule.existing_spaces': {'preserve', 'normalize'},
     'candidatePreset': {'glass', 'lacquer', 'hanji', 'ink', 'celadon', 'strip', 'quiet', 'classic', 'custom'},
     'candidateTextSize': {'normal', 'large', 'xlarge'},
@@ -58,7 +63,7 @@ def _validate(data):
         raise SettingsError('엔진 종료 시간 범위가 잘못되었습니다')
     words = data.get('userWords', [])
     if len(words) > MAX_WORDS or any(type(w) is not str or not 2 <= len(w) <= 40 or not all(c.isalnum() or unicodedata.category(c).startswith("M") or c in "-·’'" for c in w) for w in words):
-        raise SettingsError('사용자 단어 형식이나 개수가 올바르지 않습니다')
+        raise SettingsError('사용자 사전 형식이나 개수가 올바르지 않습니다')
     cases = data.get('learnedBoundaries', [])
     if len(cases) > MAX_LEARNED:
         raise SettingsError('기억한 경계가 너무 많습니다')
@@ -76,7 +81,7 @@ def _validate(data):
                 or not isinstance(stamp, dict) or type(stamp.get('removed')) is not bool
                 or type(stamp.get('at')) not in (int, float)
                 or not 0 <= stamp['at'] <= 253402300799):
-            raise SettingsError('단어장 변경 기록이 올바르지 않습니다')
+            raise SettingsError('사용자 사전 변경 기록이 올바르지 않습니다')
     last = data.get('lastLearned', {})
     for key in ('cases', 'words'):
         items = last.get(key, [])
@@ -105,7 +110,11 @@ def session_options(settings):
     return {'layout': 'dubeolsik', 'convert_on_space': '1' if settings.get('convertOnSpace', True) else '0',
             'space_in_conversion': settings.get('spaceInConversion', 'cycle'),
             'enter_passes_through': '1' if settings.get('enterPassesThrough', False) else '0',
-            'space_implicit_commits': '1' if settings.get('spaceImplicitCommits', True) else '0'}
+            'space_implicit_commits': '1' if settings.get('spaceImplicitCommits', True) else '0',
+            'rejoin_after_backspace': '1' if settings.get('rejoinAfterBackspace', True) else '0',
+            'roman_revised': settings.get('romanRevised', 'pronunciation'),
+            'roman_mccune': settings.get('romanMcCune', '1939'),
+            'roman_yale': settings.get('romanYale', 'wu')}
 
 def engine_options(settings):
     return {'spacing': {'auxiliaries': settings.get('rule.auxiliaries', 'separate'),
@@ -119,6 +128,13 @@ def engine_options(settings):
             'hanja_presentation': settings.get('hanjaPresentation', 'hanja'),
             'symbol_consonants': settings.get('symbolConsonants', False),
             'hanja_gloss': settings.get('hanjaGlossSearch', False)}
+
+def rules_text(spacing):
+    """`engine_options()['spacing']`을 코어가 읽는 줄(`이름<TAB>값`)로 적는다(core/src/spacing/rules.rs)."""
+    lines = [f'{key}\t{value}' for key, value in spacing.items() if type(value) is str]
+    lines += [f'word\t{word}' for word in spacing['words']]
+    lines += [f"learned\t{case['compact']}\t{case['spaced']}" for case in spacing['learned']]
+    return '\n'.join(lines)
 
 class SettingsStore:
     def __init__(self, path=None):
@@ -175,6 +191,9 @@ class SettingsStore:
             except (UnicodeError, ValueError, RecursionError) as exc:
                 raise SettingsError('설정 파일을 읽을 수 없습니다') from exc
             _validate(data)
+            # 0.5.4까지 있던 「경량 엔진」은 변환 후보 프로그램을 띄우지 않는 선택이었다. 그 뜻만 이어받는다.
+            if data.pop('engine', None) == 'light':
+                data['candidatesEnabled'] = False
             result = copy.deepcopy(DEFAULTS)
             result.update(data)
             return result
@@ -195,11 +214,19 @@ class SettingsStore:
         finally:
             os.close(directory)
 
+    def _open_lock(self, directory):
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        # Processes creating the file at the same moment can get ENOENT (seen on macOS); it exists on the next try.
+        for _ in range(20):
+            try: return os.open('.settings.lock', flags, 0o600, dir_fd=directory)
+            except FileNotFoundError: pass
+        return os.open('.settings.lock', flags, 0o600, dir_fd=directory)
+
     def update(self, edit):
         try:
             directory = self._directory(True)
             try:
-                lock = os.open('.settings.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+                lock = self._open_lock(directory)
                 try:
                     info = os.fstat(lock)
                     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise SettingsError('안전하지 않은 잠금 파일입니다')

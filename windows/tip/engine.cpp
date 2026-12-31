@@ -107,7 +107,7 @@ EngineHub::EngineHub() {
     std::wstring dir = dll.substr(0, dll.find_last_of(L'\\'));
     installDir_ = dir.substr(0, dir.find_last_of(L'\\') + 1);
     engineExe_ = locateEngine();
-    modelPath_ = locate(L"spacing.hspm");
+    modelPath_ = locate(L"spacing.hctg");
     // AppContainer processes run as the same user, so they find the same pipe.
     std::wstring sid = currentUserSid();
     pipeName_ = L"\\\\.\\pipe\\Maimusi.Engine." + sid;
@@ -175,13 +175,13 @@ bool EngineHub::usesLearned(const std::string &phrase) {
     return false;
 }
 
-bool EngineHub::lightAvailable() {
+bool EngineHub::builtIn() {
     std::lock_guard<std::mutex> lock(spacerMutex_);
     if (!spacerTried_) {
         spacerTried_ = true;
-        if (!fileExists(modelPath_)) modelPath_ = locate(L"spacing.hspm");
+        if (!fileExists(modelPath_)) modelPath_ = locate(L"spacing.hctg");
         if (!modelPath_.empty()) spacer_ = hc_spacer_load(narrow(modelPath_).c_str());
-        Log::write(spacer_ ? "light model loaded" : "no light model");
+        Log::write(spacer_ ? "spacing model loaded" : "no spacing model");
     }
     return spacer_ != nullptr;
 }
@@ -281,34 +281,37 @@ void EngineHub::warmUp() {
     // The periodic wordbook sync (at most every five minutes, in whichever
     // application the user is typing).
     syncWordbook(1000, false);
-    if (settings().engine() != "kiwi") return;
+    if (!needsEngine()) return;
     std::lock_guard<std::mutex> lock(mutex_);
     if (!connectLocked()) startLocked();
 }
 
 std::wstring EngineHub::statusText() {
     const std::wstring e = L"찰떡";
-    bool light = lightAvailable();
-    if (settings().engine() == "light" && light) return L"경량 엔진 사용 중";
+    const std::wstring helper = L" 엔진 준비됨 · 변환 후보 ";
+    bool builtin = builtIn();
+    if (builtin && !settings().getBool("candidatesEnabled")) return e + L" 엔진 준비됨";
     switch (state()) {
-    case EngineState::Missing: return light ? e + L" 엔진 없음 · 경량 엔진 사용 중" : L"띄어쓰기 엔진 없음";
+    case EngineState::Missing: return builtin ? e + L" 엔진 준비됨" : L"띄어쓰기 엔진 없음";
     case EngineState::Ready: return e + L" 엔진 준비됨";
-    case EngineState::Starting: return light ? e + L" 엔진 준비 중 · 그동안 경량 엔진 사용" : e + L" 엔진 준비 중";
-    case EngineState::Failed: return light ? e + L" 엔진 시작 실패 · 경량 엔진 사용 중" : e + L" 엔진을 시작하지 못했습니다";
+    case EngineState::Starting: return builtin ? e + helper + L"준비 중" : e + L" 엔진 준비 중";
+    case EngineState::Failed: return builtin ? e + helper + L"프로그램을 시작하지 못했습니다" : e + L" 엔진을 시작하지 못했습니다";
     case EngineState::Stopped:
         // A sandboxed application cannot start the engine; another application can.
-        if (sandboxed_)
-            return light ? e + L" 엔진 꺼짐 · 경량 엔진 사용 중 (다른 앱에서 입력하면 시작)"
-                         : e + L" 엔진 꺼짐 (다른 앱에서 입력하면 시작)";
-        return e + L" 엔진 대기 중 (입력하면 시작)";
+        const wchar_t *when = sandboxed_ ? L" (다른 앱에서 입력하면 시작)" : L" (입력하면 시작)";
+        return e + (builtin ? helper + L"대기 중" : std::wstring(L" 엔진 대기 중")) + when;
     }
     return {};
 }
 
-std::string EngineHub::lightSpace(const std::string &text, bool &ok) {
-    ok = false;
-    if (!lightAvailable()) return {};
+std::string EngineHub::builtInSpace(const std::string &text, bool &ok) {
+    Settings s = settings();
+    unsigned gen = generation();
     std::lock_guard<std::mutex> lock(spacerMutex_);
+    if (spacerGeneration_ != gen) {
+        hc_spacer_configure(spacer_, s.rulesText().c_str());
+        spacerGeneration_ = gen;
+    }
     char *raw = hc_spacer_space(spacer_, text.c_str());
     if (!raw) return {};
     std::string out(raw);
@@ -317,30 +320,44 @@ std::string EngineHub::lightSpace(const std::string &text, bool &ok) {
     return out;
 }
 
+bool EngineHub::isGloss(const std::string &text) {
+    Settings s = settings();
+    if (!s.getBool("hanjaGlossSearch") || !s.getBool("candidatesEnabled")) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!connectLocked()) return false;
+    configureLocked();
+    Json req = Json::object();
+    req.set("op", "gloss");
+    req.set("text", text);
+    Json reply;
+    return pipe_.request(std::move(req), kTimeoutMs, reply) && reply["whole"].asBool();
+}
+
 std::string EngineHub::space(const std::string &text, bool &ok) {
-    if (settings().engine() == "kiwi" || !lightAvailable()) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!connectLocked()) {
-            startLocked();
-            if (!lightAvailable() && startingLocked()) {
-                ULONGLONG deadline = GetTickCount64() + kStartupWaitMs;
-                while (GetTickCount64() < deadline && !connectLocked() && startingLocked()) Sleep(50);
-            }
-        }
-        if (pipe_.isOpen()) {
-            configureLocked();
-            Json req = Json::object();
-            req.set("op", "space");
-            req.set("text", text);
-            Json reply;
-            if (pipe_.request(std::move(req), kTimeoutMs, reply) && reply["text"].isString()) {
-                ok = true;
-                return reply["text"].asString();
-            }
-            Log::write("engine space timed out or failed");
-        }
+    ok = false;
+    if (builtIn()) {
+        // 훈음 찾기를 켰을 때 훈음(배울학학교교)만 친 글은 붙여 두어야 한자 후보를 찾는다.
+        ok = isGloss(text);
+        return ok ? text : builtInSpace(text, ok);
     }
-    return lightSpace(text, ok);
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!connectLocked()) {
+        startLocked();
+        ULONGLONG deadline = GetTickCount64() + kStartupWaitMs;
+        while (GetTickCount64() < deadline && !connectLocked() && startingLocked()) Sleep(50);
+    }
+    if (!pipe_.isOpen()) return {};
+    configureLocked();
+    Json req = Json::object();
+    req.set("op", "space");
+    req.set("text", text);
+    Json reply;
+    if (pipe_.request(std::move(req), kTimeoutMs, reply) && reply["text"].isString()) {
+        ok = true;
+        return reply["text"].asString();
+    }
+    Log::write("engine space timed out or failed");
+    return {};
 }
 
 std::string EngineHub::candidates(const std::string &word) {

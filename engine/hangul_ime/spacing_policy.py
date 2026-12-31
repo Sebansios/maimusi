@@ -102,7 +102,7 @@ def apply_policy(text, preferences, tokenize, *, lookup_morpheme=None):
     def boundary(left, right, mode):
         if mode == "model" or left > right or text[left:right] not in ("", " "):
             return
-        edits[left, right] = "" if mode == "join" else " "
+        edits[left, right] = "" if mode in ("join", "join_all") else " "
 
     if preferences.compound == "join":
         for start, end in _compound_joins(text, tokens, tokenize, lookup_morpheme):

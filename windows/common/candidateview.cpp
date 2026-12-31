@@ -141,7 +141,7 @@ const wchar_t kRemembered[] = L"기억한 띄어쓰기";
 Content Content::sample() {
     Content c;
     c.items = {L"學校", L"학교", L"🏫", L"學敎", L"hakgyo", L"hakkyo"};
-    c.notes = {L"배울 학, 학교 교", L"", L"이모지", L"배울 학, 가르침 교", L"로마자 2000", L"매큔-라이샤워"};
+    c.notes = {L"배울 학, 학교 교", L"", L"이모지", L"배울 학, 가르침 교", L"로마자 표기법", L"매큔–라이샤워"};
     c.selected = 0;
     c.actions = HC_SEGMENT_SHRINK | HC_SEGMENT_EXPAND;
     return c;

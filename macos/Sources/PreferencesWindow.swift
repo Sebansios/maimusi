@@ -26,23 +26,55 @@ private struct Choice: Identifiable, Hashable {
     var id: String { value }
 }
 
-private let ruleModes = [
+// 띄어쓰기 규칙의 선택지. 한글 맞춤법 제47항(보조 용언)과 제43항(단위 명사)은 띄어 쓰기가 원칙이고 붙여 쓰기를 허용한다.
+private let auxiliaryModes = [
+    Choice(value: "separate", label: "띄어 쓰기 (원칙)"),
+    Choice(value: "join", label: "붙여 쓰기 (허용 범위)"),
+    Choice(value: "join_all", label: "항상 붙여 쓰기"),
+    Choice(value: "model", label: "자동 (문맥에 따라)"),
+]
+private let compoundModes = [
     Choice(value: "separate", label: "띄어 쓰기"),
-    Choice(value: "join", label: "허용 범위에서 붙이기"),
-    Choice(value: "model", label: "모델 판단"),
+    Choice(value: "join", label: "붙여 쓰기 (사전 등재어)"),
+    Choice(value: "model", label: "자동 (문맥에 따라)"),
+]
+private let numberUnitModes = [
+    Choice(value: "separate", label: "띄어 쓰기 (원칙)"),
+    Choice(value: "join", label: "붙여 쓰기 (허용)"),
+    Choice(value: "model", label: "자동 (문맥에 따라)"),
+]
+
+// 로마자 표기법마다 공표된 이형. 값은 `hc_session_set_option`이 받는 그대로다(core/src/romanize.rs).
+private let revisedForms = [
+    Choice(value: "pronunciation", label: "발음 기준 (중앙로 jungangno)"),
+    Choice(value: "hyphen", label: "발음 기준, 붙임표 사용 (중앙로 jung-angno)"),
+    Choice(value: "spelling", label: "철자 기준, 학술용 (중앙로 jung-anglo)"),
+]
+private let mccuneForms = [
+    Choice(value: "1939", label: "1939년 원안 (신촌 sinch'on)"),
+    Choice(value: "1984", label: "1984년 문교부 고시 (신촌 shinch'on)"),
+    Choice(value: "1984plain", label: "1984년 고시, 부호 생략 (신촌 shinchon)"),
+    Choice(value: "north", label: "북한 표기법 (신촌 sinchon)"),
+]
+private let yaleForms = [
+    Choice(value: "wu", label: "ㅜ를 항상 wu로 표기 (무슨 mwusun)"),
+    Choice(value: "u", label: "양순음 뒤의 ㅜ를 u로 표기 (무슨 musun)"),
 ]
 
 private final class PreferencesModel: ObservableObject {
     private let s = Settings.shared
 
-    @Published var engine: SpacingEngine { didSet { s.engine = engine } }
     @Published var convertOnSpace: Bool { didSet { s.set(convertOnSpace, for: "convertOnSpace") } }
     @Published var spaceInConversion: String { didSet { s.set(spaceInConversion, for: "spaceInConversion") } }
     @Published var enterPassesThrough: Bool { didSet { s.set(enterPassesThrough, for: "enterPassesThrough") } }
     @Published var spaceImplicitCommits: Bool { didSet { s.set(spaceImplicitCommits, for: "spaceImplicitCommits") } }
+    @Published var rejoinAfterBackspace: Bool { didSet { s.set(rejoinAfterBackspace, for: "rejoinAfterBackspace") } }
     @Published var candidatesEnabled: Bool { didSet { s.set(candidatesEnabled, for: "candidatesEnabled") } }
     @Published var hanjaForms: String { didSet { s.set(hanjaForms, for: "hanjaForms") } }
     @Published var hanjaPresentation: String { didSet { s.set(hanjaPresentation, for: "hanjaPresentation") } }
+    @Published var romanRevised: String { didSet { s.set(romanRevised, for: "romanRevised") } }
+    @Published var romanMcCune: String { didSet { s.set(romanMcCune, for: "romanMcCune") } }
+    @Published var romanYale: String { didSet { s.set(romanYale, for: "romanYale") } }
     @Published var symbolConsonants: Bool { didSet { s.set(symbolConsonants, for: "symbolConsonants") } }
     @Published var hanjaGlossSearch: Bool { didSet { s.set(hanjaGlossSearch, for: "hanjaGlossSearch") } }
     @Published var idleUnloadMinutes: Int { didSet { s.set(idleUnloadMinutes, for: "idleUnloadMinutes") } }
@@ -120,16 +152,16 @@ private final class PreferencesModel: ObservableObject {
         downloadedFontBytes = CandidateFonts.downloadedBytes
         let last = UserDefaults.standard.double(forKey: "syncLast")
         let failure = UserDefaults.standard.string(forKey: "syncError") ?? ""
-        syncStatus = syncFolder.isEmpty ? "" : !failure.isEmpty ? "맞추지 못했습니다: \(failure)"
-            : last == 0 ? "아직 맞추지 않았습니다"
-            : "마지막으로 맞춘 때: " + Date(timeIntervalSince1970: last).formatted(date: .abbreviated, time: .shortened)
+        syncStatus = syncFolder.isEmpty ? "" : !failure.isEmpty ? "동기화하지 못했습니다: \(failure)"
+            : last == 0 ? "아직 동기화하지 않았습니다"
+            : "마지막 동기화: " + Date(timeIntervalSince1970: last).formatted(date: .abbreviated, time: .shortened)
     }
 
     // MARK: 단어장
 
     func exportWordbook() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "매무시 단어장.json"
+        panel.nameFieldStringValue = "매무시 사용자 사전.json"
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -151,9 +183,9 @@ private final class PreferencesModel: ObservableObject {
         } catch Wordbook.ReadError.tooMany {
             wordbookMessage = "단어 \(Settings.maxWords)개, 띄어쓰기 \(Settings.maxLearned)개를 넘어 가져오지 않았습니다."
         } catch Wordbook.ReadError.newerVersion {
-            wordbookMessage = "더 새로운 매무시에서 만든 단어장입니다. 매무시를 업데이트해 주세요."
+            wordbookMessage = "더 새로운 매무시에서 만든 사용자 사전입니다. 매무시를 업데이트해 주세요."
         } catch {
-            wordbookMessage = "매무시 단어장 파일이 아닙니다."
+            wordbookMessage = "매무시 사용자 사전 파일이 아닙니다."
         }
     }
 
@@ -162,8 +194,8 @@ private final class PreferencesModel: ObservableObject {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "이 폴더로 맞추기"
-        panel.message = "고른 폴더 안의 ‘Maimusi’ 폴더에 단어장 파일을 둡니다."
+        panel.prompt = "이 폴더와 동기화"
+        panel.message = "선택한 폴더 안의 ‘Maimusi’ 폴더에 사용자 사전 파일을 둡니다."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Wordbook.chooseFolder(url)
     }
@@ -205,14 +237,17 @@ private final class PreferencesModel: ObservableObject {
     }
 
     init() {
-        engine = s.engine
         convertOnSpace = s.bool("convertOnSpace")
         spaceInConversion = s.string("spaceInConversion")
         enterPassesThrough = s.bool("enterPassesThrough")
         spaceImplicitCommits = s.bool("spaceImplicitCommits")
+        rejoinAfterBackspace = s.bool("rejoinAfterBackspace")
         candidatesEnabled = s.bool("candidatesEnabled")
         hanjaForms = s.string("hanjaForms")
         hanjaPresentation = s.string("hanjaPresentation")
+        romanRevised = s.string("romanRevised")
+        romanMcCune = s.string("romanMcCune")
+        romanYale = s.string("romanYale")
         symbolConsonants = s.bool("symbolConsonants")
         hanjaGlossSearch = s.bool("hanjaGlossSearch")
         idleUnloadMinutes = s.int("idleUnloadMinutes")
@@ -241,8 +276,7 @@ private final class PreferencesModel: ObservableObject {
         observer = NotificationCenter.default.addObserver(forName: Settings.didChange, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.reloadLists()
-            // 입력 메뉴에서도 바꿀 수 있는 것들.
-            if self.engine != self.s.engine { self.engine = self.s.engine }
+            // 입력 메뉴에서도 바꿀 수 있다.
             if self.convertOnSpace != self.s.bool("convertOnSpace") { self.convertOnSpace = self.s.bool("convertOnSpace") }
         }
     }
@@ -261,27 +295,18 @@ private struct PreferencesView: View {
     var body: some View {
         Form {
             Section("띄어쓰기 엔진") {
-                if Settings.lightModelBundled {
-                    Picker("엔진", selection: $m.engine) {
-                        Text("\(AppInfo.engineName) (고정확도, Kiwi 기반)").tag(SpacingEngine.kiwi)
-                        Text("경량 (내장)").tag(SpacingEngine.light)
-                    }
-                    .pickerStyle(.radioGroup)
-                    .disabled(!kiwiInstalled)
-                }
-                Text(!Settings.lightModelBundled
-                     ? "\(AppInfo.engineName) 엔진은 Kiwi 형태소 분석기를 바탕으로 띄어씁니다. 실행 중에는 메모리를 600MB 정도 사용하며, 일정 시간 쓰지 않으면 자동으로 종료됩니다."
-                     : kiwiInstalled
-                     ? "\(AppInfo.engineName) 엔진은 정확도가 높지만 실행 중 메모리를 600MB 이상 씁니다. 준비되기 전이나 응답이 늦으면 경량 엔진이 대신 처리합니다."
-                     : "이 설치본에는 Kiwi 헬퍼가 없어 경량 엔진만 사용합니다.")
+                Text(EngineHub.shared.builtIn
+                     ? "\(AppInfo.engineName) 엔진은 띄어쓰기를 입력기 안에서 직접 처리합니다. 한자·기호 같은 변환 후보는 Kiwi 형태소 분석기를 쓰는 별도 프로그램이 찾습니다. 이 프로그램은 실행 중에 메모리를 600MB 정도 쓰고, 일정 시간 쓰지 않으면 자동으로 종료됩니다."
+                     : "\(AppInfo.engineName) 엔진은 Kiwi 형태소 분석기로 띄어쓰기를 처리합니다. 실행 중에 메모리를 600MB 정도 쓰고, 일정 시간 쓰지 않으면 자동으로 종료됩니다.")
                     .font(.caption).foregroundStyle(.secondary)
-                Picker("쓰지 않을 때 \(AppInfo.engineName) 엔진 종료", selection: $m.idleUnloadMinutes) {
+                Picker(EngineHub.shared.builtIn ? "쓰지 않을 때 변환 후보 프로그램 종료" : "쓰지 않을 때 \(AppInfo.engineName) 엔진 종료",
+                       selection: $m.idleUnloadMinutes) {
                     Text("10분 후").tag(10)
                     Text("20분 후").tag(20)
                     Text("60분 후").tag(60)
                     Text("종료하지 않음").tag(0)
                 }
-                .disabled(!kiwiInstalled || m.engine != .kiwi)
+                .disabled(!kiwiInstalled || EngineHub.shared.builtIn && !m.candidatesEnabled)
             }
             Section("키 동작") {
                 Toggle("스페이스로 자동 띄어쓰기", isOn: $m.convertOnSpace)
@@ -289,13 +314,17 @@ private struct PreferencesView: View {
                     Text("선택 어절의 다음 후보 (일본어 입력기 방식)").tag("cycle")
                     Text("확정하고 공백 입력").tag("commit")
                 }
-                Toggle("조합 중 Enter는 확정 후 줄바꿈·전송까지", isOn: $m.enterPassesThrough)
+                Toggle("Enter로 확정 후 줄바꿈·전송", isOn: $m.enterPassesThrough)
                 Toggle("방향키·Tab·클릭으로 확정할 때도 띄어쓰기", isOn: $m.spaceImplicitCommits)
-                Toggle("↑↓ 후보 (한자·기호·이모지·단위·날짜)", isOn: $m.candidatesEnabled)
+                Toggle(isOn: $m.rejoinAfterBackspace) {
+                    Text("삭제 후 앞 음절에 이어서 조합")
+                    Text("「마남」에서 「남」을 지우고 ㄴ을 치면 「만」이 됩니다. 끄면 「마ㄴ」이 됩니다.")
+                }
+                Toggle("↑↓ 키로 변환 후보 표시 (한자·기호·이모지·단위·날짜)", isOn: $m.candidatesEnabled)
             }
             CandidateSection(m: m)
             Section("한자 변환") {
-                Picker("변환 표기", selection: $m.hanjaPresentation) {
+                Picker("한자 표기 형식", selection: $m.hanjaPresentation) {
                     Text("한자 — 學校").tag("hanja")
                     Text("한글(한자) — 학교(學校)").tag("hangul_hanja")
                     Text("한자(한글) — 學校(학교)").tag("hanja_hangul")
@@ -308,9 +337,9 @@ private struct PreferencesView: View {
                 }
                 .pickerStyle(.radioGroup)
                 .disabled(!m.candidatesEnabled)
-                Text("고른 자형만 후보에 나옵니다. 교육용 자형 𮕩(衰)는 맞는 글꼴이 드물어 KS 자형 衰도 함께 나옵니다.")
+                Text("선택한 자형만 후보에 나옵니다. 교육용 자형 𮕩(衰)는 맞는 글꼴이 드물어 KS 자형 衰도 함께 나옵니다.")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("훈음으로 한자 찾기 (살찔비 → 肥)", isOn: $m.hanjaGlossSearch)
+                Toggle("훈음으로 한자 검색 (살찔비 → 肥)", isOn: $m.hanjaGlossSearch)
                     .disabled(!m.candidatesEnabled)
                 Text("뜻과 소리를 붙여 입력하고 Space를 누르면 그 한자가 후보 맨 앞에 나옵니다. 배울학학교교처럼 이어 쓰면 學校. 켜 두면 이런 입력은 띄어 쓰지 않습니다.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -318,32 +347,51 @@ private struct PreferencesView: View {
             Section("기호 변환") {
                 Text("/ → ·, [ ] → 다른 괄호, 알파 → α처럼 변환 후보에서 선택합니다. ‘괄호’로 괄호 쌍도 찾을 수 있습니다.")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("자음으로도 특수문자 목록 열기 (ㅁ·ㄷ·ㅎ 등)", isOn: $m.symbolConsonants)
+                Toggle("자음 입력으로 특수문자 목록 열기 (ㅁ·ㄷ·ㅎ 등)", isOn: $m.symbolConsonants)
                     .disabled(!m.candidatesEnabled)
+            }
+            Section("로마자 표기") {
+                Text("후보에는 세 표기법이 모두 나옵니다. 여기서는 표기법마다 적용할 세부 규정을 선택합니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("국어의 로마자 표기법", selection: $m.romanRevised) {
+                    ForEach(revisedForms) { Text($0.label).tag($0.value) }
+                }
+                .disabled(!m.candidatesEnabled)
+                Picker("매큔–라이샤워 표기법", selection: $m.romanMcCune) {
+                    ForEach(mccuneForms) { Text($0.label).tag($0.value) }
+                }
+                .disabled(!m.candidatesEnabled)
+                Picker("예일 표기법", selection: $m.romanYale) {
+                    ForEach(yaleForms) { Text($0.label).tag($0.value) }
+                }
+                .disabled(!m.candidatesEnabled)
+                Text("철자 기준은 한글 복원을 전제로 한 표기입니다(제3장 제8항). 예일 표기법에서 양순음(ㅁ·ㅂ·ㅃ·ㅍ) 뒤의 ㅜ를 u로 표기하면 ‘부’와 ‘브’가 모두 pu가 됩니다.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("띄어쓰기 규칙 (\(AppInfo.engineName) 엔진)") {
                 Picker("보조 용언 (먹어 보다)", selection: $m.auxiliaries) {
-                    ForEach(ruleModes) { Text($0.label).tag($0.value) }
+                    ForEach(auxiliaryModes) { Text($0.label).tag($0.value) }
                 }
-                Picker("복합명사 (국어 사전)", selection: $m.compound) {
-                    ForEach(ruleModes) { Text($0.label).tag($0.value) }
+                .help("‘붙여 쓰기 (허용 범위)’는 한글 맞춤법 제47항대로 ‘먹어보다’는 붙여 쓰고 ‘확인해 주세요’는 띄어 씁니다. ‘항상 붙여 쓰기’는 ‘확인해주세요’도 붙여 씁니다.")
+                Picker("합성 명사 (국어 사전)", selection: $m.compound) {
+                    ForEach(compoundModes) { Text($0.label).tag($0.value) }
                 }
-                .help("붙이기를 선택하면 ‘국어 사전’은 ‘국어사전’으로 붙이고, ‘학교 도서관’ 같은 일반 명사구는 유지합니다.")
-                Picker("숫자 + 단위 (10 개)", selection: $m.numberUnits) {
-                    ForEach(ruleModes) { Text($0.label).tag($0.value) }
+                .help("‘붙여 쓰기’를 선택하면 사전에 한 단어로 실린 ‘국어사전’은 붙여 쓰고, ‘학교 도서관’ 같은 명사구는 띄어 씁니다.")
+                Picker("숫자와 단위 명사 (10 개)", selection: $m.numberUnits) {
+                    ForEach(numberUnitModes) { Text($0.label).tag($0.value) }
                 }
                 SpacingPreview(rules: "\(m.auxiliaries)|\(m.compound)|\(m.numberUnits)|\(m.words.count)")
-                Text("Shift+Space는 일반 두벌식처럼 친 그대로 확정하고 띄웁니다. 자동 띄어쓰기를 잠시 쓰지 않을 때.")
+                Text("Shift+Space를 누르면 자동 띄어쓰기를 적용하지 않고 입력한 그대로 확정한 뒤 공백을 넣습니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("사용자 단어 (\(AppInfo.engineName) 엔진)") {
+            Section("사용자 사전 (\(AppInfo.engineName) 엔진)") {
                 HStack {
                     TextField("단어", text: $m.newWord, prompt: Text("예: 찰떡엔진"))
                         .onSubmit { m.addWord() }
                     Button("추가") { m.addWord() }
                         .disabled(m.newWord.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                Text("등록한 단어 안에는 띄어쓰기를 넣지 않습니다. 단어 뒤에 붙는 조사는 그대로 붙여 씁니다.")
+                Text("등록한 단어는 항상 한 단어로 붙여 쓰고, 뒤에 오는 조사도 붙여 씁니다.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !m.words.isEmpty {
                     ScrollView {
@@ -354,15 +402,15 @@ private struct PreferencesView: View {
                                     Spacer()
                                     Button { m.removeWord(word) } label: { Image(systemName: "minus.circle") }
                                         .buttonStyle(.borderless)
-                                        .help("‘\(word)’ 지우기")
+                                        .help("‘\(word)’ 삭제")
                                 }
                             }
                         }
                     }
                     .frame(maxHeight: 120)
                 }
-                Toggle("직접 고친 경계 기억하기", isOn: $m.rememberBoundaries)
-                Text("변환 중에 경계를 직접 고쳐 확정하면 한 번에 기억해 다음부터 같은 표현을 그렇게 띄어 씁니다. 합친 어절에서는 조사를 뗀 단어를 사용자 단어에 더합니다. 암호 칸, 주소·메일·경로가 섞인 글, 한글이 없는 말은 기억하지 않습니다. 잘못 기억했으면 입력 메뉴의 ‘방금 기억한 띄어쓰기 잊기’나 아래 목록에서 지웁니다.")
+                Toggle("수정한 띄어쓰기 기억", isOn: $m.rememberBoundaries)
+                Text("변환 중에 어절 경계를 수정하고 확정하면 그 띄어쓰기를 저장해 같은 표현에 다시 적용합니다. 두 어절을 합치면 조사를 뺀 단어를 사용자 사전에 등록합니다. 암호 입력란, 주소·메일·경로가 포함된 글, 한글이 없는 글은 저장하지 않습니다. 입력 메뉴의 ‘마지막으로 기억한 띄어쓰기 삭제’나 아래 목록에서 삭제할 수 있습니다.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !m.learned.isEmpty {
                     ScrollView {
@@ -373,7 +421,7 @@ private struct PreferencesView: View {
                                     Spacer()
                                     Button { m.forgetBoundary(item["compact"] ?? "") } label: { Image(systemName: "minus.circle") }
                                         .buttonStyle(.borderless)
-                                        .help("‘\(item["spaced"] ?? "")’ 잊기")
+                                        .help("‘\(item["spaced"] ?? "")’ 삭제")
                                 }
                             }
                         }
@@ -383,11 +431,11 @@ private struct PreferencesView: View {
                 HStack {
                     Text("기억한 띄어쓰기 \(m.learnedCount)개").foregroundStyle(.secondary)
                     Spacer()
-                    Button("모두 지우기") { m.forgetBoundaries() }
+                    Button("모두 삭제") { m.forgetBoundaries() }
                         .disabled(m.learnedCount == 0)
                 }
                 HStack {
-                    Button("단어장 내보내기…") { m.exportWordbook() }
+                    Button("사용자 사전 내보내기…") { m.exportWordbook() }
                     Button("가져오기…") { m.importWordbook() }
                     Spacer()
                 }
@@ -395,9 +443,9 @@ private struct PreferencesView: View {
                     Text(m.wordbookMessage).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("기기 사이에 단어장 맞추기") {
+            Section("사용자 사전 동기화") {
                 if m.syncFolder.isEmpty {
-                    Button("폴더 고르기…") { m.chooseSyncFolder() }
+                    Button("폴더 선택…") { m.chooseSyncFolder() }
                 } else {
                     LabeledContent("폴더") {
                         Text(PreferencesModel.displayName(m.syncFolder))
@@ -407,52 +455,52 @@ private struct PreferencesView: View {
                     HStack {
                         Text(m.syncStatus).font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        Button("지금 맞추기") { m.syncNow() }
-                        Button("바꾸기…") { m.chooseSyncFolder() }
-                        Button("그만") { m.stopSync() }
+                        Button("지금 동기화") { m.syncNow() }
+                        Button("폴더 변경…") { m.chooseSyncFolder() }
+                        Button("동기화 중지") { m.stopSync() }
                     }
                 }
-                Text("고른 폴더 안의 ‘Maimusi’ 폴더에 이 기기의 단어장 파일을 두고, 다른 기기의 파일을 읽어 합칩니다. iCloud Drive·Google Drive·Dropbox·OneDrive처럼 폴더를 맞춰 주는 곳이나 외장 디스크 어디든 됩니다. 세반시옷 서버는 거치지 않습니다. 단어장에는 등록한 단어와 기억한 띄어쓰기가 들어 있으니 믿을 수 있는 곳을 고르세요.")
+                Text("선택한 폴더 안의 ‘Maimusi’ 폴더에 이 기기의 사용자 사전 파일을 저장하고, 다른 기기의 파일을 읽어 병합합니다. iCloud Drive·Google Drive·Dropbox·OneDrive 같은 클라우드 저장소의 폴더나 외장 디스크를 선택할 수 있습니다. 세반시옷 서버는 거치지 않습니다. 사용자 사전에는 등록한 단어와 기억한 띄어쓰기가 들어 있으므로 신뢰할 수 있는 위치를 선택하세요.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("개인정보") {
                 Text("입력한 글은 기록하지 않습니다. 모든 처리는 이 Mac 안에서 합니다.")
-                LabeledContent("이 Mac에 남는 것") {
+                LabeledContent("이 Mac에 저장하는 정보") {
                     Text("설정, 단어 \(m.words.count)개, 기억한 띄어쓰기 \(m.learnedCount)개")
                 }
                 HStack {
                     Spacer()
                     Button("설정 파일 보기") { m.revealSettingsFile() }
                 }
-                LabeledContent("받아 둔 글꼴") {
+                LabeledContent("다운로드한 글꼴") {
                     if m.downloadedFontBytes > 0 {
                         HStack {
                             Text(ByteCountFormatter.string(fromByteCount: Int64(m.downloadedFontBytes), countStyle: .file))
-                            Button("지우기") { m.removeDownloadedFonts() }
+                            Button("삭제") { m.removeDownloadedFonts() }
                         }
                     } else {
                         Text("없음")
                     }
                 }
-                LabeledContent("기기 밖으로 나가는 것") {
+                LabeledContent("네트워크 사용") {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("확장 한자 글꼴 받기(입력한 내용은 보내지 않음)")
-                        Text(m.updateAutoCheck ? "새 버전 확인: 하루 한 번" : "새 버전 확인: 직접 할 때만")
-                        Text(m.syncFolder.isEmpty ? "단어장 맞추기: 쓰지 않음" : "단어장 맞추기: 고른 폴더")
+                        Text("확장 한자 글꼴 다운로드(입력 내용은 전송하지 않음)")
+                        Text(m.updateAutoCheck ? "업데이트 확인: 하루 한 번" : "업데이트 확인: 수동")
+                        Text(m.syncFolder.isEmpty ? "사용자 사전 동기화: 사용 안 함" : "사용자 사전 동기화: 선택한 폴더")
                     }
                 }
-                Text("Time Machine 같은 백업은 설정 파일과 받아 둔 글꼴도 함께 백업합니다.")
+                Text("Time Machine 같은 백업은 설정 파일과 다운로드한 글꼴도 함께 백업합니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("정보") {
                 LabeledContent("버전", value: "\(AppInfo.version) (\(AppInfo.build))")
-                Toggle("새 버전 자동으로 확인", isOn: $m.updateAutoCheck)
+                Toggle("업데이트 자동 확인", isOn: $m.updateAutoCheck)
                 HStack {
                     Text(m.updateStatus).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("지금 확인") { m.checkForUpdates() }
                 }
-                Text("하루 한 번 dl.sebansios.com에서 업데이트 정보 파일 하나를 받아 이 Mac에서 비교합니다. 입력한 내용·쓰는 판·기기 정보는 보내지 않습니다. 새 버전은 세반시옷의 서명이 맞을 때만 알리고, 받은 설치 파일도 서명된 크기·해시와 대조한 뒤 엽니다.")
+                Text("하루 한 번 dl.sebansios.com에서 업데이트 정보 파일 하나를 받아 이 Mac에서 비교합니다. 입력 내용·사용 중인 버전·기기 정보는 전송하지 않습니다. 새 버전은 세반시옷의 서명이 맞을 때만 알리고, 받은 설치 파일도 서명된 크기·해시와 대조한 뒤 엽니다.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let site = AppInfo.website {
                     LabeledContent("웹사이트") { Link(site.host ?? site.absoluteString, destination: site) }
@@ -526,7 +574,7 @@ private struct SpacingPreview: View {
                 let spaced = await Task.detached { EngineHub.shared.preview(input, rules: rules) }.value
                 if Task.isCancelled { return }
                 result = spaced
-                if spaced != nil || Settings.shared.engine != .kiwi { return }
+                if spaced != nil { return }
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if Task.isCancelled { return }
             }
@@ -569,11 +617,11 @@ private struct CandidateSection: View {
 
     var body: some View {
         Section("후보 창") {
-            Picker("모양", selection: Binding(get: { m.candidatePreset }, set: { m.choosePreset($0) })) {
+            Picker("테마", selection: Binding(get: { m.candidatePreset }, set: { m.choosePreset($0) })) {
                 ForEach(CandidateTheme.presets) { Text($0.name).tag($0.id) }
                 if m.candidatePreset == "custom" { Text("사용자 지정").tag("custom") }
             }
-            Text(CandidateTheme.preset(m.candidatePreset)?.summary ?? "세부 조정에서 바꾼 모양")
+            Text(CandidateTheme.preset(m.candidatePreset)?.summary ?? "세부 설정에서 변경한 테마")
                 .font(.caption).foregroundStyle(.secondary)
             Picker("글자 크기", selection: $m.candidateTextSize) {
                 ForEach(CandidateTheme.textScales, id: \.0) { Text($0.1).tag($0.0) }
@@ -582,16 +630,16 @@ private struct CandidateSection: View {
             CandidatePreviewView(theme: m.candidateTheme.forThisMac.scaled(
                 CandidateTheme.textScales.first { $0.0 == m.candidateTextSize }?.2 ?? 1))
                 .frame(maxWidth: .infinity)
-            Toggle("확장 한자 글꼴 자동으로 받기", isOn: $m.fontAutoDownload)
+            Toggle("확장 한자 글꼴 자동 다운로드", isOn: $m.fontAutoDownload)
             Text(m.fontStatus)
                 .font(.caption).foregroundStyle(.secondary)
-            DisclosureGroup("세부 조정", isExpanded: $expanded) {
+            DisclosureGroup("세부 설정", isExpanded: $expanded) {
                 Picker("모서리", selection: m.theme(\.corner)) {
                     Text("스퀘어클").tag(CandidateTheme.Corner.squircle)
                     Text("둥근 모서리").tag(CandidateTheme.Corner.rounded)
                     Text("각진 모서리").tag(CandidateTheme.Corner.square)
                 }
-                Slider(value: m.theme(\.radius), in: 2...24, step: 1) { Text("모서리 크기") }
+                Slider(value: m.theme(\.radius), in: 2...24, step: 1) { Text("모서리 반지름") }
                     .disabled(m.candidateTheme.corner == .square)
                 Picker("배경", selection: m.theme(\.backdrop)) {
                     Text("반투명 (메뉴)").tag(CandidateTheme.Backdrop.menu)
@@ -603,19 +651,19 @@ private struct CandidateSection: View {
                 }
                 if m.candidateTheme.isGlass {
                     Text(ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
-                         ? "Liquid Glass는 뒤 화면을 굴절해 비춥니다. 색조를 주려면 아래 배경색을 고르세요."
+                         ? "Liquid Glass는 뒤 화면을 굴절해 비춥니다. 색조를 적용하려면 아래에서 배경색을 선택하세요."
                          : "이 macOS에서는 Liquid Glass 대신 반투명 재질로 보입니다(macOS 26 이상).")
                         .font(.caption).foregroundStyle(.secondary)
                     ThemeColorRow(title: "유리 색조", hex: m.theme(\.background), automatic: .clear)
                 }
                 if m.candidateTheme.backdrop == .solid {
                     ThemeColorRow(title: "배경색", hex: m.theme(\.background), automatic: .windowBackgroundColor)
-                    ThemeColorRow(title: "테두리", hex: m.theme(\.border), automatic: .clear)
+                    ThemeColorRow(title: "테두리색", hex: m.theme(\.border), automatic: .clear)
                 }
-                ThemeColorRow(title: "글자", hex: m.theme(\.text), automatic: .labelColor)
-                ThemeColorRow(title: "번호·출처", hex: m.theme(\.secondary), automatic: .secondaryLabelColor)
-                ThemeColorRow(title: "선택", hex: m.theme(\.selectionColor), automatic: .controlAccentColor)
-                ThemeColorRow(title: "선택한 글자", hex: m.theme(\.selectionText), automatic: .white)
+                ThemeColorRow(title: "글자색", hex: m.theme(\.text), automatic: .labelColor)
+                ThemeColorRow(title: "번호·설명", hex: m.theme(\.secondary), automatic: .secondaryLabelColor)
+                ThemeColorRow(title: "선택 배경색", hex: m.theme(\.selectionColor), automatic: .controlAccentColor)
+                ThemeColorRow(title: "선택 글자색", hex: m.theme(\.selectionText), automatic: .white)
                 Picker("글꼴", selection: m.theme(\.fontFamily)) {
                     Text("시스템").tag(String?.none)
                     ForEach(CandidatePreviewView.hangulFamilies, id: \.self) { Text($0).tag(String?.some($0)) }
@@ -623,7 +671,7 @@ private struct CandidateSection: View {
                 Slider(value: m.theme(\.fontSize), in: 12...24, step: 1) {
                     Text("글자 크기 \(Int(m.candidateTheme.fontSize))")
                 }
-                Picker("선택 표시", selection: m.theme(\.selection)) {
+                Picker("선택 항목 표시 방식", selection: m.theme(\.selection)) {
                     Text("채움").tag(CandidateTheme.Selection.fill)
                     Text("밑줄").tag(CandidateTheme.Selection.underline)
                     Text("왼쪽 막대").tag(CandidateTheme.Selection.bar)
@@ -635,9 +683,9 @@ private struct CandidateSection: View {
                 .pickerStyle(.segmented)
                 Slider(value: m.theme(\.padding), in: 2...16, step: 1) { Text("여백") }
                 Toggle("번호", isOn: m.theme(\.showNumbers))
-                Toggle("출처 (한자 뜻, 로마자 표기법 등)", isOn: m.theme(\.showNotes))
+                Toggle("후보 설명 (한자 뜻, 로마자 표기법 등)", isOn: m.theme(\.showNotes))
                     .disabled(m.candidateTheme.layout == .horizontal)
-                Toggle("경계 조정 키 안내(⇧← 줄이기 · ⇧→ 늘리기)", isOn: m.theme(\.showTools))
+                Toggle("어절 경계 조정 키 안내 (⇧← 축소 · ⇧→ 확장)", isOn: m.theme(\.showTools))
                 Toggle("키 안내", isOn: m.theme(\.showHint))
             }
         }

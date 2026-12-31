@@ -75,8 +75,6 @@ public:
     // wordbook bookkeeping and sync state: unchanged when only those change.
     std::string fingerprint() const;
 
-    std::string engine() const;  // "kiwi" or "light"
-
     std::vector<std::string> userWords() const;
     std::vector<LearnedBoundary> learned() const;
     // A word the engine can use (_WORD in engine/hangul_ime/spacing_preferences.py): 2–40 Hangul
@@ -111,6 +109,8 @@ public:
     std::vector<std::pair<std::string, std::string>> sessionOptions() const;
     // The engine's spacing rules (`SpacingPreferences` fields, with words and learned boundaries).
     Json spacingRules() const;
+    // The same rules as the lines the core reads (core/src/spacing/rules.rs).
+    std::string rulesText() const;
     // The engine's `configure` request (without "op"/"id").
     Json engineOptions() const;
 

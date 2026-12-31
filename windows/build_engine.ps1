@@ -1,9 +1,8 @@
 ﻿# Freeze the CharTec (Kiwi) engine server with PyInstaller:
 # build\windows\engine\dist\MaimusiEngine\MaimusiEngine.exe (+ _internal).
 # Windows counterpart of macos/build_engine.sh. Requires a Python with
-# engine\requirements.lock. -Refiner: directory with boundary-refiner.npz to
-# bundle (only a model cleared for redistribution, see docs/LICENSING.md).
-param([Parameter(Mandatory)][string]$Python, [string]$Refiner = '')
+# engine\requirements.lock.
+param([Parameter(Mandatory)][string]$Python)
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
 $Work = "$Root\build\windows\engine"
@@ -53,7 +52,6 @@ $piArgs = @('-m', 'PyInstaller', '--noconfirm', '--clean', '--log-level', 'WARN'
           '--paths', "$Root\engine", '--distpath', "$Work\dist", '--workpath', "$Work\work", '--specpath', $Work,
           '--add-data', "$Root\engine\hangul_ime\converter_data;hangul_ime\converter_data",
           '--add-data', "$Root\engine\hangul_ime\spacing_data;hangul_ime\spacing_data")
-if ($Refiner) { $piArgs += @('--add-data', "$Refiner;hangul_ime\models") }
 $piArgs += @('--collect-data', 'kiwipiepy_model', '--collect-data', 'pint',
            '--hidden-import', 'kiwipiepy_model', '--hidden-import', 'korean_lunar_calendar',
            '--hidden-import', 'hangul_ime.pipe_service',

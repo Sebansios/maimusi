@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// `HangulSpacing --self-test`: drives real sessions through the bundled
@@ -26,6 +27,29 @@ enum SelfTest {
         return (preedit, String(cString: out.commit), ms)
     }
 
+    /// 코어가 설정 이름을 모두 알아듣고, 지운 뒤 이어서 조합하기가 켜고 끄는 대로 움직이는지.
+    private static func checkSessionOptions(_ check: (String, Bool, String) -> Void) {
+        let session = hc_session_new()!
+        defer { hc_session_free(session) }
+        for (key, value) in Settings.shared.sessionOptions {
+            check("session option", hc_session_set_option(session, key, value), "\(key)=\(value)")
+        }
+        for (value, expected) in [("1", ["만", "레이"]), ("0", ["마ㄴ", "렝ㅣ"])] {
+            _ = hc_session_set_option(session, "rejoin_after_backspace", value)
+            for (keys, expect) in zip(["akska<<<s", "fpddl<<l"], expected) {
+                var out = hc_output()
+                hc_session_reset(session, &out)
+                EngineHub.shared.withBackend { b in
+                    for k in keys.unicodeScalars {
+                        hc_session_key(session, UInt32(k == "<" ? HC_KEY_BACKSPACE : HC_KEY_CHAR), k == "<" ? 0 : k.value, b, &out)
+                    }
+                }
+                let shown = String(cString: out.preedit)
+                check("rejoin after backspace (\(value))", shown == expect, "\(shown)")
+            }
+        }
+    }
+
     static func run() -> Int32 {
         var failures = 0
         func check(_ label: String, _ ok: Bool, _ detail: String) {
@@ -35,23 +59,61 @@ enum SelfTest {
         SegmentEditingSelfTest.run(check: check)
         Wordbook.runSelfTest(check: check)
         Updater.runSelfTest(check: check)
+        checkSessionOptions(check)
+        // 후보 창은 메뉴(101), 화면 보호기(1000)보다 위에 있다.
+        let level = CandidatePanel.shared.level.rawValue
+        check("candidate window level", level == Int(CGShieldingWindowLevel()) && level > NSWindow.Level.screenSaver.rawValue, "\(level)")
+        // 앱보다 먼저 받는 변환 키는 앱을 거쳐 왔을 때와 같은 코어 키이고, 변환 중에는 모두 소비된다.
+        for key in ConversionKeys.keys {
+            let flags: NSEvent.ModifierFlags = key.modifiers == 0 ? [] : .shift
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                         context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: key.code)!
+            let s = hc_session_new()!
+            var out = hc_output()
+            for k in "gkrry".unicodeScalars { hc_session_key(s, UInt32(HC_KEY_CHAR), k.value, nil, &out) }
+            hc_session_key(s, UInt32(HC_KEY_SPACE), 0, nil, &out)
+            let converting = out.highlight_start >= 0
+            hc_session_key(s, UInt32(key.core), 0, nil, &out)
+            check("conversion key \(key.code)+\(key.modifiers)",
+                  KeyMapping.coreKey(for: event).0 == UInt32(key.core) && converting && out.consumed && String(cString: out.commit).isEmpty,
+                  "core \(key.core) consumed=\(out.consumed)")
+            hc_session_free(s)
+        }
         let hub = EngineHub.shared
-        check("light model or Kiwi helper bundled", hub.lightAvailable || hub.helper != nil,
-              "light=\(hub.lightAvailable) kiwi=\(hub.helper != nil)")
+        check("built-in engine or helper bundled", hub.builtIn || hub.helper != nil,
+              "built-in=\(hub.builtIn) helper=\(hub.helper != nil)")
 
         // Built-in engine through the full session path. Tab은 띄어쓰기를 적용해 확정한다
         // (Enter는 보이는 그대로 확정하므로 띄어쓰기 검사에 쓰지 않는다).
-        if hub.lightAvailable {
-            Settings.shared.engineOverride = .light
-            let light = type("dkqjwlrkqkddpemfdjrktlsek", then: Int32(HC_KEY_TAB))
-            // The light model is weaker; require the classic 가방 ambiguity only.
-            check("light: 아버지가방에들어가신다", light.commit.hasPrefix("아버지가 방에 ") && light.commit.replacingOccurrences(of: " ", with: "") == "아버지가방에들어가신다",
-                  "\(light.commit) (\(String(format: "%.1f", light.ms)) ms)")
+        let spacingCases = [
+            Case(keys: "dkqjwlrkqkddpemfdjrktlsek", expect: "아버지가 방에 들어가신다"),
+            Case(keys: "dPQmsrjftkTdj", expect: "예쁜 걸 샀어"),
+            Case(keys: "sodlfdmsqlrkdhfrjf", expect: "내일은 비가 올걸"),
+            Case(keys: "sksmsgkrrydpdlTek.rmflrhtprosmstkTek", expect: "나는 학교에 있다. 그리고 세 개는 샀다"),
+            Case(keys: "dlrjt", expect: "이것"),
+        ]
+        func checkSpacing(_ engine: String) {
+            for c in spacingCases {
+                let r = type(c.keys, then: Int32(HC_KEY_TAB))
+                check("\(engine): \(c.expect)", r.commit == c.expect, "\(r.commit) (\(String(format: "%.1f", r.ms)) ms)")
+            }
+        }
+        if hub.builtIn {
+            checkSpacing("built-in")
+            func option(_ text: String, _ rules: [String: Any], _ expect: String) {
+                let got = hub.preview(text, rules: rules) ?? ""
+                check("option: \(expect)", got == expect, got)
+            }
+            option("다먹어버렸다", ["auxiliaries": "separate"], "다 먹어 버렸다")
+            option("다먹어버렸다", ["auxiliaries": "join"], "다 먹어버렸다")
+            option("꼭확인해주세요", ["auxiliaries": "join"], "꼭 확인해 주세요")
+            option("꼭확인해주세요", ["auxiliaries": "join_all"], "꼭 확인해주세요")
+            option("찰떡엔진은빠르다", ["words": ["찰떡엔진"]], "찰떡엔진은 빠르다")
+            option("다먹어버렸다", ["auxiliaries": "join", "learned": [["compact": "먹어버렸다", "spaced": "먹어 버렸다"]]], "다 먹어 버렸다")
         }
 
         // Kiwi helper, if bundled.
         if let helper = hub.helper {
-            Settings.shared.engineOverride = .kiwi
             helper.start()
             let deadline = Date().addingTimeInterval(20)
             while helper.state != .ready && helper.state != .failed && Date() < deadline {
@@ -59,16 +121,7 @@ enum SelfTest {
             }
             check("kiwi helper ready", helper.state == .ready, "\(helper.state)")
             if helper.state == .ready {
-                let cases = [
-                    Case(keys: "dkqjwlrkqkddpemfdjrktlsek", expect: "아버지가 방에 들어가신다"),
-                    Case(keys: "dPQmsrjftkTdj", expect: "예쁜 걸 샀어"),
-                    Case(keys: "sodlfdmsqlrkdhfrjf", expect: "내일은 비가 올걸"),
-                    Case(keys: "sksmsgkrrydpdlTek.rmflrhtprosmstkTek", expect: "나는 학교에 있다. 그리고 세 개는 샀다"),
-                ]
-                for c in cases {
-                    let r = type(c.keys, then: Int32(HC_KEY_TAB))
-                    check("kiwi: \(c.expect)", r.commit == c.expect, "\(r.commit) (\(String(format: "%.1f", r.ms)) ms)")
-                }
+                if !hub.builtIn { checkSpacing("helper") }
                 func annotated(_ hangul: String, _ hanja: String, _ suffix: String) -> String {
                     switch Settings.shared.string("hanjaPresentation") {
                     case "hangul_hanja": return "\(hangul)(\(hanja))\(suffix)"
@@ -108,9 +161,7 @@ enum SelfTest {
         } else {
             print("SKIP  kiwi helper not bundled")
         }
-        Settings.shared.engineOverride = nil
         // Every word offers alternatives: Space in conversion never just commits.
-        Settings.shared.engineOverride = hub.lightAvailable ? .light : .kiwi
         let s = hc_session_new()!
         var out = hc_output()
         EngineHub.shared.withBackend { b in
@@ -124,7 +175,6 @@ enum SelfTest {
               + " [" + notes.joined(separator: ",") + "]")
         hc_session_free(s)
         hub.helper?.stop()
-        Settings.shared.engineOverride = nil
 
         print(failures == 0 ? "self-test passed" : "self-test FAILED (\(failures))")
         return failures == 0 ? 0 : 1

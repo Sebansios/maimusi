@@ -53,7 +53,7 @@ pub struct Output {
     /// Selected word in `preedit` as (start, len) in chars.
     pub highlight: Option<(usize, usize)>,
     pub candidates: Vec<String>,
-    /// Where each candidate comes from (한자, 이모지, 로마자 2000, ...).
+    /// Where each candidate comes from (한자, 이모지, 로마자 표기법, ...).
     pub candidate_notes: Vec<String>,
     pub candidate_index: Option<usize>,
 }
@@ -83,6 +83,11 @@ pub struct Options {
     pub enter_passes_through: bool,
     /// Commits caused by Enter, arrows, clicks and shortcuts are spaced too.
     pub space_implicit_commits: bool,
+    /// A jamo typed right after Backspace joins the syllable left in front of
+    /// it (마 + ㄴ = 만, 렝 + ㅣ = 레이) instead of starting a new one.
+    pub rejoin_after_backspace: bool,
+    /// The variant of each romanization offered as a candidate.
+    pub romanizations: [System; 3],
     pub max_buffer: usize,
 }
 
@@ -94,6 +99,8 @@ impl Default for Options {
             space_in_conversion: SpaceInConversion::Cycle,
             enter_passes_through: false,
             space_implicit_commits: true,
+            rejoin_after_backspace: true,
+            romanizations: System::DEFAULTS,
             max_buffer: 1000,
         }
     }
@@ -233,6 +240,8 @@ pub struct Session {
     /// 경계를 손으로 고친 변환을 확정했을 때 (엔진이 제안한 글, 확정한 글).
     /// 세션은 이 값을 보관만 했다가 호스트가 가져가면 비운다. 저장은 호스트가 정한다.
     learned: Option<(String, String)>,
+    /// The previous key was a Backspace that this session handled.
+    erased: bool,
 }
 
 /// Attaches to the end of the accepted conversion without a space.
@@ -296,7 +305,7 @@ fn jamo_width_variant(s: &str) -> Option<(String, &'static str)> {
 
 /// Candidates for one word: the word itself, the backend's alternatives,
 /// then the three romanizations, so every Korean word has alternatives.
-fn candidate_list(source: &str, backend: &mut dyn Backend) -> (Vec<String>, Vec<String>) {
+fn candidate_list(source: &str, romanizations: &[System], backend: &mut dyn Backend) -> (Vec<String>, Vec<String>) {
     let mut list = vec![source.to_string()];
     let mut notes = vec![String::new()];
     let add = |text: String, note: &str, list: &mut Vec<String>, notes: &mut Vec<String>| {
@@ -312,7 +321,7 @@ fn candidate_list(source: &str, backend: &mut dyn Backend) -> (Vec<String>, Vec<
     if let Some((text, note)) = jamo_width_variant(source) {
         add(text, note, &mut list, &mut notes);
     }
-    for system in System::ALL {
+    for &system in romanizations {
         add(romanize(source, system), system.label(), &mut list, &mut notes);
     }
     if list.len() < 2 {
@@ -331,7 +340,7 @@ impl Default for Session {
 
 impl Session {
     pub fn new(options: Options) -> Self {
-        Session { options, state: State::Composing { buf: String::new(), composer: Composer::new() }, learned: None }
+        Session { options, state: State::Composing { buf: String::new(), composer: Composer::new() }, learned: None, erased: false }
     }
 
     pub fn is_idle(&self) -> bool {
@@ -424,13 +433,27 @@ impl Session {
     /// Drop everything without committing.
     pub fn reset(&mut self) -> Output {
         self.state = Self::idle_state();
+        self.erased = false;
         self.output(true, String::new())
     }
 
     pub fn handle(&mut self, key: Key, backend: &mut dyn Backend) -> Output {
+        let erased = std::mem::replace(&mut self.erased, key == Key::Backspace);
+        if let (true, Key::Char(ch)) = (erased && self.options.rejoin_after_backspace, key) {
+            self.rejoin(ch);
+        }
         match self.state {
             State::Composing { .. } => self.handle_composing(key, backend),
             State::Converting(_) => self.handle_converting(key, backend),
+        }
+    }
+
+    /// Reopen the last syllable of the typed text for the jamo about to be typed.
+    fn rejoin(&mut self, ch: char) {
+        let layout = self.options.layout;
+        let State::Composing { buf, composer } = &mut self.state else { return };
+        if layout.map(ch).is_some() && buf.chars().last().is_some_and(|last| composer.reopen(last)) {
+            buf.pop();
         }
     }
 
@@ -648,7 +671,7 @@ impl Session {
         let State::Converting(conv) = &mut self.state else { return false };
         if conv.candidates.is_none() {
             let source = conv.sources[conv.selected].clone();
-            let (list, notes) = candidate_list(&source, backend);
+            let (list, notes) = candidate_list(&source, &self.options.romanizations, backend);
             if list.len() < 2 {
                 return false;
             }
@@ -825,6 +848,47 @@ mod tests {
         assert!(!out.consumed);
     }
 
+    /// `<` is Backspace, `^` Escape, the rest as typed.
+    fn shown(options: Options, keys: &str) -> String {
+        let (mut s, mut b) = (Session::new(options), fake());
+        let mut out = Output::default();
+        for k in keys.chars() {
+            let key = match k { '<' => Key::Backspace, '^' => Key::Escape, ' ' => Key::Space, k => Key::Char(k) };
+            out = s.handle(key, &mut b);
+            assert!(out.commit.is_empty(), "{keys}");
+        }
+        out.preedit
+    }
+
+    #[test]
+    fn typing_after_backspace_rejoins_the_syllable() {
+        let off = || Options { rejoin_after_backspace: false, ..Options::default() };
+        for (keys, joined, separate) in [
+            ("akska<<<s", "만", "마ㄴ"),   // 마남, back to 마
+            ("fpddl<<l", "레이", "렝ㅣ"),  // 렝이, back to 렝
+            ("ekfrk<<r", "닭", "달ㄱ"),
+            ("rhsk<<k", "과", "고ㅏ"),
+            ("rs<k", "가", "ㄱㅏ"),
+            ("akska <s", "만", "마ㄴ"),    // Backspace during conversion
+            ("akska<<<sk", "마나", "마나"),
+            ("akska<<<s<", "마", "마"),
+        ] {
+            assert_eq!(shown(Options::default(), keys), joined, "{keys}");
+            assert_eq!(shown(off(), keys), separate, "{keys}");
+        }
+        // Nothing to join, or not right after Backspace: the same either way.
+        for (keys, text) in [
+            ("ak.s<s", "마.ㄴ"),
+            ("ak ^s", "마ㄴ"),
+            ("akska<<<.s", "마.ㄴ"),
+            ("akska<<<<s", "ㄴ"),          // finished syllables still go as a whole
+            ("dkssud<<<<", ""),
+        ] {
+            assert_eq!(shown(Options::default(), keys), text, "{keys}");
+            assert_eq!(shown(off(), keys), text, "{keys}");
+        }
+    }
+
     #[test]
     fn backspace_in_conversion_edits_typed_text() {
         let mut s = Session::default();
@@ -843,7 +907,7 @@ mod tests {
         let out = s.handle(Key::Down, &mut b);
         assert_eq!(out.preedit, "나에 學校에");
         assert_eq!(out.candidates, vec!["학교에", "學校에", "🏫에", "hakgyoe", "hakkyoe", "hak.kyoey"]);
-        assert_eq!(out.candidate_notes, vec!["", "한자", "이모지", "로마자 2000", "매큔라이샤워", "예일"]);
+        assert_eq!(out.candidate_notes, vec!["", "한자", "이모지", "로마자 표기법", "매큔–라이샤워", "예일"]);
         assert_eq!(out.candidate_index, Some(1));
         let out = s.handle(Key::Down, &mut b);
         assert_eq!(out.preedit, "나에 🏫에");
@@ -951,9 +1015,18 @@ mod tests {
         assert_eq!(jamo_width_variant("가"), None);
         assert_eq!(jamo_width_variant("ㄱ가"), None);
         let mut none = Fake { calls: 0, available: false };
-        let (list, notes) = candidate_list("ㄱ", &mut none);
+        let (list, notes) = candidate_list("ㄱ", &System::DEFAULTS, &mut none);
         assert_eq!(list[1], "\u{FFA1}");
         assert_eq!(notes[1], "반각");
+        let chosen = [System::RevisedSpelling, System::McCuneNorth, System::YaleShort];
+        for (systems, want) in [
+            (System::DEFAULTS, ["무슨일", "museunil", "musŭnil", "mwusun.il"]),
+            (chosen, ["무슨일", "museun-il", "musŭnil", "musun.il"]),
+        ] {
+            let (list, notes) = candidate_list("무슨일", &systems, &mut none);
+            assert_eq!(list, want);
+            assert_eq!(notes, ["", "로마자 표기법", "매큔–라이샤워", "예일"]);
+        }
     }
 
     #[test]

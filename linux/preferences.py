@@ -10,7 +10,14 @@ gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, Gio, GLib, Gdk, Pango
 from settings_store import SettingsStore, SettingsError
 
-RULE_CHOICES = [('separate', '띄어 쓰기'), ('join', '허용 범위에서 붙이기'), ('model', '모델 판단')]
+# 한글 맞춤법 제47항(보조 용언)과 제43항(단위 명사)은 띄어 쓰기가 원칙이고 붙여 쓰기를 허용한다.
+AUXILIARY_CHOICES = [('separate', '띄어 쓰기 (원칙)'), ('join', '붙여 쓰기 (허용 범위)'), ('join_all', '항상 붙여 쓰기'), ('model', '자동 (문맥에 따라)')]
+COMPOUND_CHOICES = [('separate', '띄어 쓰기'), ('join', '붙여 쓰기 (사전 등재어)'), ('model', '자동 (문맥에 따라)')]
+NUMBER_UNIT_CHOICES = [('separate', '띄어 쓰기 (원칙)'), ('join', '붙여 쓰기 (허용)'), ('model', '자동 (문맥에 따라)')]
+# 로마자 표기법마다 공표된 이형(core/src/romanize.rs).
+REVISED_FORMS = [('pronunciation', '발음 기준 (중앙로 jungangno)'), ('hyphen', '발음 기준, 붙임표 사용 (중앙로 jung-angno)'), ('spelling', '철자 기준, 학술용 (중앙로 jung-anglo)')]
+MCCUNE_FORMS = [('1939', "1939년 원안 (신촌 sinch'on)"), ('1984', "1984년 문교부 고시 (신촌 shinch'on)"), ('1984plain', '1984년 고시, 부호 생략 (신촌 shinchon)'), ('north', '북한 표기법 (신촌 sinchon)')]
+YALE_FORMS = [('wu', 'ㅜ를 항상 wu로 표기 (무슨 mwusun)'), ('u', '양순음 뒤의 ㅜ를 u로 표기 (무슨 musun)')]
 PRESETS = [('glass', '유리'), ('lacquer', '옻칠'), ('hanji', '한지'), ('ink', '먹'),
            ('celadon', '청자'), ('strip', '가로'), ('quiet', '담백'), ('classic', '기본 (0.5.2)'), ('custom', '사용자 지정')]
 THEME_DEFAULT = {'corner':'squircle', 'radius':14.0, 'backdrop':'popover', 'background':None, 'border':None,
@@ -116,12 +123,6 @@ class Preferences(Gtk.Window):
             if value is None: return
             if isinstance(self.data[key], int) and not isinstance(self.data[key], bool): value = int(value)
             previous = self.data[key]
-            if key == 'engine' and value == 'light' and not self.light_available and not self._loading:
-                self._loading = True
-                obj.set_active_id('kiwi' if previous != 'light' else 'light')
-                self._loading = False
-                self.error('경량 모델을 불러올 수 없습니다. Kiwi 엔진을 선택하세요.')
-                return
             if not self.save(key, value):
                 self._loading = True
                 obj.set_active_id(str(previous))
@@ -133,17 +134,8 @@ class Preferences(Gtk.Window):
     def _general(self):
         box = self.page('일반')
         self.heading(box, '띄어쓰기 엔진')
-        choices = [('kiwi', '찰떡 (Kiwi)')]
-        try:
-            import adapter
-            available = adapter.light_model_available()
-        except (ImportError, OSError, AttributeError): available = False
-        self.light_available = available
-        if available: choices.append(('light', '경량'))
-        elif self.data['engine'] == 'light': choices.append(('light', '경량 (모델을 사용할 수 없음)'))
-        self.choice(box, 'engine', '엔진', choices)
-        if not available: self.note(box, '경량 모델을 사용할 수 없어 Kiwi를 사용합니다.')
-        self.choice(box, 'idleUnloadMinutes', '쓰지 않을 때 엔진 종료', [(10,'10분'), (20,'20분'), (60,'60분'), (0,'종료하지 않음')])
+        self.note(box, '찰떡 엔진은 띄어쓰기를 입력기 안에서 직접 처리합니다. 한자·기호 같은 변환 후보는 Kiwi 형태소 분석기를 쓰는 별도 프로그램이 찾습니다. 이 프로그램은 실행 중에 메모리를 600MB 정도 쓰고, 일정 시간 쓰지 않으면 자동으로 종료됩니다.')
+        self.choice(box, 'idleUnloadMinutes', '쓰지 않을 때 변환 후보 프로그램 종료', [(10,'10분'), (20,'20분'), (60,'60분'), (0,'종료하지 않음')])
         self.heading(box, '키 동작')
         self.switch(box, 'rightAltToggles', '오른쪽 Alt로도 한/영 전환')
         self.note(box, '한/영 키가 오른쪽 Alt로 인식되는 노트북을 위해 켜 둡니다. 다른 키와 함께 누르면 Alt로 씁니다.')
@@ -151,17 +143,26 @@ class Preferences(Gtk.Window):
         self.choice(box, 'spaceInConversion', '변환 중 스페이스', [('cycle','다음 후보'), ('commit','확정하고 공백')])
         self.switch(box, 'enterPassesThrough', 'Enter로 확정 후 줄바꿈·전송')
         self.switch(box, 'spaceImplicitCommits', '방향키·Tab·클릭으로 확정할 때도 띄어쓰기')
+        self.switch(box, 'rejoinAfterBackspace', '삭제 후 앞 음절에 이어서 조합')
+        self.note(box, '「마남」에서 「남」을 지우고 ㄴ을 치면 「만」이 됩니다. 끄면 「마ㄴ」이 됩니다.')
         self.switch(box, 'candidatesEnabled', '한자·기호 등 후보 표시')
         self.heading(box, '한자와 기호')
-        self.choice(box, 'hanjaPresentation', '한자 표기', [('hanja','學校'), ('hangul_hanja','학교(學校)'), ('hanja_hangul','學校(학교)'), ('hangulhanja','학교學校')])
+        self.choice(box, 'hanjaPresentation', '한자 표기 형식', [('hanja','學校'), ('hangul_hanja','학교(學校)'), ('hanja_hangul','學校(학교)'), ('hangulhanja','학교學校')])
         self.choice(box, 'hanjaForms', '한자 자형', [('education','교육용 자형'), ('ks','KS X 1001')])
-        self.switch(box, 'hanjaGlossSearch', '훈음으로 한자 찾기')
-        self.switch(box, 'symbolConsonants', '자음으로 특수문자 목록 열기')
+        self.switch(box, 'hanjaGlossSearch', '훈음으로 한자 검색')
+        self.switch(box, 'symbolConsonants', '자음 입력으로 특수문자 목록 열기')
+        self.heading(box, '로마자 표기')
+        self.note(box, '후보에는 세 표기법이 모두 나옵니다. 여기서는 표기법마다 적용할 세부 규정을 선택합니다.')
+        self.choice(box, 'romanRevised', '국어의 로마자 표기법', REVISED_FORMS)
+        self.choice(box, 'romanMcCune', '매큔–라이샤워 표기법', MCCUNE_FORMS)
+        self.choice(box, 'romanYale', '예일 표기법', YALE_FORMS)
+        self.note(box, '철자 기준은 한글 복원을 전제로 한 표기입니다(제3장 제8항). 예일 표기법에서 양순음(ㅁ·ㅂ·ㅃ·ㅍ) 뒤의 ㅜ를 u로 표기하면 ‘부’와 ‘브’가 모두 pu가 됩니다.')
         self.heading(box, '띄어쓰기 규칙')
-        for key, title in [('rule.auxiliaries','보조 용언'), ('rule.compound','복합명사'), ('rule.number_units','숫자와 단위')]:
-            self.choice(box, key, title, RULE_CHOICES)
-        self.choice(box, 'rule.existing_spaces', '기존 공백', [('preserve','유지'), ('normalize','정리')])
-        self.switch(box, 'rememberBoundaries', '직접 고친 띄어쓰기 기억')
+        self.choice(box, 'rule.auxiliaries', '보조 용언 (먹어 보다)', AUXILIARY_CHOICES)
+        self.choice(box, 'rule.compound', '합성 명사 (국어 사전)', COMPOUND_CHOICES)
+        self.choice(box, 'rule.number_units', '숫자와 단위 명사 (10 개)', NUMBER_UNIT_CHOICES)
+        self.choice(box, 'rule.existing_spaces', '기존 공백', [('preserve','유지'), ('normalize','규칙에 맞게 수정')])
+        self.switch(box, 'rememberBoundaries', '수정한 띄어쓰기 기억')
 
     def button(self, box, text, callback):
         button = Gtk.Button(label=text)
@@ -180,11 +181,11 @@ class Preferences(Gtk.Window):
             self.error(exc)
 
     def _words(self):
-        box = self.page('단어장')
-        self.heading(box, '사용자 단어')
-        self.note(box, '엔진이 처리할 수 없는 글자는 단어장에 보존되지만 띄어쓰기에 적용되지 않습니다.')
+        box = self.page('사용자 사전')
+        self.heading(box, '사용자 사전')
+        self.note(box, '엔진이 처리할 수 없는 글자는 사용자 사전에 보존되지만 띄어쓰기에 적용되지 않습니다.')
         row = Gtk.Box(spacing=8)
-        self.new_word = Gtk.Entry(placeholder_text='띄어쓰기 없는 2–40자 낱말')
+        self.new_word = Gtk.Entry(placeholder_text='공백 없는 2–40자 단어')
         row.pack_start(self.new_word, True, True, 0)
         self.word_add_button = self.button(row, '추가', self.add_word)
         box.pack_start(row, False, False, 0)
@@ -206,15 +207,15 @@ class Preferences(Gtk.Window):
         self.button(row, '추가', self.add_case)
         self.button(row, '선택 수정', self.edit_case)
         self.button(row, '선택 삭제', self.remove_case)
-        self.button(row, '방금 기억한 것 잊기', lambda: self.service('forget_last_learning'))
-        self.button(row, '모두 지우기', lambda: self.service('clear_boundaries'))
+        self.button(row, '마지막으로 기억한 띄어쓰기 삭제', lambda: self.service('forget_last_learning'))
+        self.button(row, '모두 삭제', lambda: self.service('clear_boundaries'))
         box.pack_start(row, False, False, 0)
-        self.heading(box, '단어장 파일과 동기화')
+        self.heading(box, '사용자 사전 파일과 동기화')
         row = Gtk.Box(spacing=8)
         self.button(row, '가져오기', lambda: self.wordbook_file(False))
         self.button(row, '내보내기', lambda: self.wordbook_file(True))
         self.button(row, '동기화 폴더 선택', self.choose_sync)
-        self.button(row, '지금 맞추기', self.sync_now)
+        self.button(row, '지금 동기화', self.sync_now)
         box.pack_start(row, False, False, 0)
         self.sync_label = self.note(box, '')
         self.wordbook_message = self.note(box, '')
@@ -336,14 +337,14 @@ class Preferences(Gtk.Window):
 
     def wordbook_file(self, exporting):
         action = Gtk.FileChooserAction.SAVE if exporting else Gtk.FileChooserAction.OPEN
-        path = self.pick_path(action, '단어장 내보내기' if exporting else '단어장 가져오기')
+        path = self.pick_path(action, '사용자 사전 내보내기' if exporting else '사용자 사전 가져오기')
         if not path: return
         try:
             import wordbook
             result = (wordbook.export_file if exporting else wordbook.import_file)(self.store, path)
             self.data = self.store.load()
             self.refresh_words()
-            if exporting: self.wordbook_message.set_text('단어장을 내보냈습니다.')
+            if exporting: self.wordbook_message.set_text('사용자 사전을 내보냈습니다.')
             else: self.wordbook_message.set_text(f'단어 {result[0]}개와 띄어쓰기 {result[1]}개를 가져왔습니다.')
         except (ImportError, ValueError, OSError, SettingsError) as exc:
             self.error(exc)
@@ -364,7 +365,7 @@ class Preferences(Gtk.Window):
 
     def _appearance(self):
         box = self.page('후보창')
-        self.heading(box, '후보창 모양')
+        self.heading(box, '후보 창 테마')
         self.note(box, 'X11의 매무시 후보창에 적용됩니다. Wayland에서는 데스크톱 확장 지원 여부에 따라 달라지며, 시스템 후보창은 데스크톱 설정을 따릅니다. 미리보기는 근사치입니다. 유리·투명도와 스퀘어클은 단색과 둥근 모서리로 대체됩니다.')
         self.extension_label = self.note(box, 'GNOME 확장 상태는 직접 확인할 수 있습니다.')
         extension_row = Gtk.Box(spacing=8)
@@ -372,7 +373,7 @@ class Preferences(Gtk.Window):
         self.extension_enable_button = self.button(extension_row, 'GNOME 확장 켜기', self.enable_extension)
         self.extension_enable_button.set_sensitive(False)
         box.pack_start(extension_row, False, False, 0)
-        preset = self.choice(box, 'candidatePreset', '모양', PRESETS)
+        preset = self.choice(box, 'candidatePreset', '테마', PRESETS)
         self.preset_control = preset
         self.updating_theme = False
         size = self.choice(box, 'candidateTextSize', '글자 크기', [('normal','보통'), ('large','크게'), ('xlarge','아주 크게')])
@@ -386,12 +387,12 @@ class Preferences(Gtk.Window):
         preset.connect('changed', lambda _: self.refresh_theme_widgets())
         size.connect('changed', lambda _: self.render_preview())
         self.heading(box, '사용자 지정')
-        self.note(box, '세부 항목을 바꾸면 사용자 지정 모양으로 저장합니다.')
+        self.note(box, '세부 항목을 바꾸면 사용자 지정 테마로 저장합니다.')
         self.theme_widgets = {}
         for key, title, choices in [
             ('corner','모서리',[('rounded','둥근 모서리'),('square','각진 모서리')]),
             ('fontFamily','글꼴',self.font_choices()),
-            ('selection','선택 표시',[('fill','채움'),('underline','밑줄'),('bar','왼쪽 막대')]),
+            ('selection','선택 항목 표시 방식',[('fill','채움'),('underline','밑줄'),('bar','왼쪽 막대')]),
             ('layout','배치',[('vertical','세로'),('horizontal','가로')])]:
             widget = Gtk.ComboBoxText()
             for value, label in choices: widget.append(value, label)
@@ -400,13 +401,13 @@ class Preferences(Gtk.Window):
             widget.connect('changed', self._theme_choice, key)
             self.theme_widgets[key] = widget
             self.row(box, title, widget)
-        for key, title, minimum, maximum in [('radius','모서리 크기',0,24), ('fontSize','글자 크기',12,24), ('padding','여백',2,16)]:
+        for key, title, minimum, maximum in [('radius','모서리 반지름',0,24), ('fontSize','글자 크기',12,24), ('padding','여백',2,16)]:
             widget = Gtk.SpinButton.new_with_range(minimum, maximum, 1)
             widget.set_value(self.theme().get(key, THEME_DEFAULT[key]))
             widget.connect('value-changed', lambda w, k: self.save_theme(k, float(w.get_value())), key)
             self.theme_widgets[key] = widget
             self.row(box, title, widget)
-        for key, title in [('background','배경색'), ('border','테두리'), ('text','글자'), ('secondary','번호·출처'), ('selectionColor','선택'), ('selectionText','선택한 글자')]:
+        for key, title in [('background','배경색'), ('border','테두리색'), ('text','글자색'), ('secondary','번호·설명'), ('selectionColor','선택 배경색'), ('selectionText','선택 글자색')]:
             widget = Gtk.Entry(placeholder_text='자동 또는 #RRGGBB')
             widget.set_width_chars(17)
             widget.set_text((self.theme().get(key) or '')[:7])
@@ -414,7 +415,7 @@ class Preferences(Gtk.Window):
             widget.connect('focus-out-event', self._theme_color_blur, key)
             self.theme_widgets[key] = widget
             self.row(box, title, widget)
-        for key, title in [('showNumbers','번호'), ('showNotes','출처'), ('showTools','경계 조정 안내'), ('showHint','키 안내')]:
+        for key, title in [('showNumbers','번호'), ('showNotes','후보 설명'), ('showTools','어절 경계 조정 키 안내'), ('showHint','키 안내')]:
             widget = Gtk.Switch(active=self.theme().get(key, THEME_DEFAULT[key]))
             widget.connect('notify::active', lambda w, _, k: self.save_theme(k, w.get_active()), key)
             self.theme_widgets[key] = widget
@@ -679,8 +680,8 @@ class Preferences(Gtk.Window):
             else:
                 entries = [x for x in fonts.iterdir() if not x.is_symlink() and x.is_file()]
                 font_state = f'{len(entries)}개 · {sum(x.stat().st_size for x in entries):,}바이트'
-            self.network_label.set_text('기기 밖으로 나가는 것: 글꼴 다운로드 ' + ('자동 또는 직접' if self.data.get('fontAutoDownload') else '직접만') + ' · 업데이트 확인 ' + ('자동 또는 직접' if self.data.get('updateAutoCheck') else '직접만') + ' · 단어장 ' + ('선택한 폴더로 동기화' if self.data.get('syncFolder') else '동기화 안 함'))
-            self.privacy_label.set_text(f"설정 파일: {p} ({'있음' if p.exists() else '아직 없음'})\n사용자 단어: {len(self.data['userWords'])}개 · 기억한 띄어쓰기: {len(self.data['learnedBoundaries'])}개\n다운로드한 글꼴: {font_state}\n단어장 동기화: {'사용 중' if self.data['syncFolder'] else '사용 안 함'}")
+            self.network_label.set_text('네트워크 사용: 글꼴 다운로드 ' + ('자동 또는 직접' if self.data.get('fontAutoDownload') else '직접만') + ' · 업데이트 확인 ' + ('자동 또는 직접' if self.data.get('updateAutoCheck') else '직접만') + ' · 사용자 사전 ' + ('선택한 폴더로 동기화' if self.data.get('syncFolder') else '동기화 안 함'))
+            self.privacy_label.set_text(f"설정 파일: {p} ({'있음' if p.exists() else '아직 없음'})\n사용자 사전: {len(self.data['userWords'])}개 · 기억한 띄어쓰기: {len(self.data['learnedBoundaries'])}개\n다운로드한 글꼴: {font_state}\n사용자 사전 동기화: {'사용 중' if self.data['syncFolder'] else '사용 안 함'}")
         except (OSError, SettingsError) as exc: self.privacy_label.set_text('저장 상태를 확인할 수 없습니다: ' + str(exc))
 
     def check_update(self):

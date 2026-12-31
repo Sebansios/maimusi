@@ -10,15 +10,15 @@
 Debian 13:
 
 ```sh
-curl -LO https://dl.sebansios.com/maimusi/linux/debian/13/x86_64/maimusi_0.5.4-36_amd64.deb
-sudo apt install ./maimusi_0.5.4-36_amd64.deb
+curl -LO https://dl.sebansios.com/maimusi/linux/debian/13/x86_64/maimusi_0.6.0-37_amd64.deb
+sudo apt install ./maimusi_0.6.0-37_amd64.deb
 ```
 
 Fedora 43:
 
 ```sh
-curl -LO https://dl.sebansios.com/maimusi/linux/fedora/43/x86_64/maimusi-0.5.4-36.fc43.x86_64.rpm
-sudo dnf install ./maimusi-0.5.4-36.fc43.x86_64.rpm
+curl -LO https://dl.sebansios.com/maimusi/linux/fedora/43/x86_64/maimusi-0.6.0-37.fc43.x86_64.rpm
+sudo dnf install ./maimusi-0.6.0-37.fc43.x86_64.rpm
 ```
 
 로그아웃했다가 다시 로그인한 뒤 GNOME 설정의 키보드 › 입력 소스에서 「매무시」를 더합니다.
@@ -30,8 +30,8 @@ IBus 컴포넌트는 `/usr/share/ibus/component/maimusi.xml`, 실행 파일과
 `adapter.py`, `libhangul_core.so`, `kiwi-python`, 공용 `engine/`은
 `/usr/lib/maimusi/`에 둡니다. 실행기는 시스템 Python의 GI/IBus를 사용하고
 `kiwi-python`은 잠금된 Kiwi 의존성을 가진 별도 Python을 실행합니다. 설치 시
-네트워크 접근이 필요하지 않아야 합니다. 제한된 NIKL 모델 없이 공개 Kiwi 모델을
-사용합니다. 실제 패키지 의존성 및 빌드 방법은 패키징 스크립트를 따릅니다.
+네트워크 접근이 필요하지 않아야 합니다. 띄어쓰기 모델(`spacing.hctg`)과 공개 Kiwi 모델이
+들어갑니다. 실제 패키지 의존성 및 빌드 방법은 패키징 스크립트를 따릅니다.
 
 입력 전체를 기록하지 않습니다. 설정·등록 단어·직접 고친 경계는
 `$XDG_CONFIG_HOME/maimusi/settings.json`(기본 `~/.config/maimusi/settings.json`)에

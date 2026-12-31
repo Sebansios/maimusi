@@ -20,17 +20,17 @@ Hangul input method with automatic spacing.
 
 ## 상태
 
-현재 소스의 제품 버전은 **0.5.4**, 엔진 버전은 **0.1.0**입니다.
+현재 소스의 제품 버전은 **0.6.0**, 엔진 버전은 **0.1.0**입니다.
 버전 정본은 [versions.json](versions.json)이며, 개발 소스와 이미 배포된 설치 파일은 구분합니다.
 제품 안내는 [매무시 사이트](https://mms.sebansios.com/)에 있습니다. [내려받기](https://mms.sebansios.com/download/), [설명서](https://mms.sebansios.com/docs/), [개인정보](https://mms.sebansios.com/privacy/), [문의](https://mms.sebansios.com/feedback/)로 바로 갈 수 있습니다.
-기능 변경은 [릴리스 설명](docs/release/0.5.4.md)에 정리합니다.
+기능 변경은 [릴리스 설명](docs/release/0.6.0.md)에 정리합니다.
 
 | 플랫폼 | 상태 |
 |---|---|
 | macOS 13+ (Apple Silicon·Intel 유니버설) | 동작: InputMethodKit 입력기, 설치 패키지 |
 | Windows 10 1809+ (x64, 64·32비트 앱) | 동작: TSF 입력기, 설치 프로그램 ([windows/README.md](windows/README.md)) |
 | Linux: Debian 13, Fedora 43 (x86-64) | 동작: IBus 입력기, 설정 앱, deb·rpm 패키지 ([설치와 검증 범위](linux/README.md)) |
-| iOS / Android 키보드 | 미구현 (경량 엔진은 모바일 메모리 한도를 고려해 설계) |
+| iOS / Android 키보드 | 미구현 (띄어쓰기 엔진은 모바일 메모리 한도 안에서 돈다) |
 
 배열은 **두벌식(KS X 5002)만** 지원합니다. 다른 배열은 판본별 명세와 조합 시험을 갖춘 뒤 추가합니다.
 
@@ -40,11 +40,12 @@ Hangul input method with automatic spacing.
 |---|---|
 | 띄어쓰기 없이 입력 | 밑줄 친 조합 중 문장으로 쌓입니다 |
 | Space | 자동 띄어쓰기 → 변환 상태(마지막 어절 선택) |
-| 변환 중 Space | 선택 어절의 다음 후보: 한자 → 이모지·단위·날짜 → 로마자(2000년 개정안·매큔라이샤워·예일) |
+| 변환 중 Space | 선택 어절의 다음 후보: 한자 → 이모지·단위·날짜 → 로마자(국어의 로마자 표기법·매큔–라이샤워·예일) |
 | 계속 입력 | 변환 결과를 공백과 함께 확정하고 이어서 입력 |
 | Enter | 확정 (조합 중 Enter는 띄어쓰기 후 줄바꿈·전송까지, 설정 가능) |
 | ← → | 어절 선택 |
 | 변환 중 Shift+← / Shift+→ | 선택 어절의 오른쪽 경계를 한 글자 줄이기 / 늘리기 (다음 어절을 다 가져오면 합쳐짐) |
+| 조합 중 Backspace | 지금 치는 글자는 낱자씩, 앞의 끝난 글자는 한 글자씩 삭제. 지운 뒤 치는 낱자는 앞 글자에 이어 붙음(`마` + ㄴ → `만`, 설정에서 끌 수 있음) |
 | 수동 수정 후 Backspace | 현재 경계를 유지하며 끝 글자 삭제 |
 | ↑ ↓, 1–9 | 선택 어절의 후보 (한자·이모지·단위·날짜) |
 | Esc | 띄어쓰기 전 원문으로 되돌리기 |
@@ -52,7 +53,7 @@ Hangul input method with automatic spacing.
 | 텍스트 선택 후 Control+Shift+R | 확정한 텍스트의 띄어쓰기 편집 (선택 영역 API를 지원하는 앱) |
 | 한/영 키 (Windows·Linux) | 한글·영문 전환. 한자 키는 변환·다음 후보. 설정에 따라 오른쪽 Alt로도 전환 |
 
-입력 메뉴의 **설정…**에서 엔진, 키 동작, 띄어쓰기 규칙(보조 용언·복합명사·숫자+단위)을 바꿀 수 있습니다.
+입력 메뉴의 **설정…**에서 키 동작, 띄어쓰기 규칙(보조 용언·합성 명사·숫자와 단위 명사), 로마자 표기법의 세부 규정을 바꿀 수 있습니다.
 
 붙어 있는 `학교에간다`를 나누려면 변환 상태에서 `Shift+←`를 두 번 눌러
 `학교에 간다`로 고치고 Enter로 확정합니다. 잘못 나뉜 `학교 에간다`는 `학교`를 고른 채
@@ -66,28 +67,26 @@ Hangul input method with automatic spacing.
 
 ## 띄어쓰기 엔진
 
-| 엔진 | 위치 | 메모리 | 비고 |
-|---|---|---|---|
-| Kiwi (기본) | 별도 헬퍼 프로세스 | 기존 Apple Silicon 측정 약 600–850MB | Python 엔진의 띄어쓰기 규칙·변환 기능 |
-| 경량 | 입력기 안의 Rust 코어 | 기존 모델 약 9MB | 모델을 별도로 준비한 빌드에서 헬퍼 대체 |
+띄어쓰기는 입력기 안의 **찰떡 엔진**(Rust, 모델 약 20MB)이 합니다. 문장 전체와 국어사전을 함께 보고
+글자마다 띄울 자리, 보조 용언, 합성 명사, 단위 명사를 가린 뒤 설정에서 고른 규칙을 적용합니다.
+한자·기호·이모지 같은 변환 후보는 [Kiwi](https://github.com/bab2min/Kiwi) 형태소 분석기를 쓰는 별도
+헬퍼 프로세스가 찾습니다. 후보를 끄면 헬퍼를 띄우지 않습니다. macOS용 헬퍼는 Apple Silicon 전용입니다.
 
-학습 말뭉치와 제한된 모델 파일은 이 저장소에 포함하지 않습니다.
-Kiwi는 macOS에서 Apple Silicon용 헬퍼를 사용하며, Windows 구성은
-[플랫폼 안내](windows/README.md)를 참고하세요.
-모델 준비와 배포 범위는 [models/README.md](models/README.md)에 설명합니다.
+모델 파일은 저장소에 없습니다. 만드는 방법과 학습 자료는 [models/README.md](models/README.md)에 있습니다.
+모델 없이 만든 빌드에서는 헬퍼가 띄어쓰기도 합니다.
 
 엔진 결과는 **띄어쓰기만 바뀐 경우에만** 적용됩니다. 글자가 달라지거나 사용자가 직접 넣은 공백이 사라지는 결과는 버리고 원문을 유지합니다.
 
 ## 구조
 
 ```
-core/      Rust 코어: 자모·두벌식 조합기, 입력 세션 상태 기계, 경량 띄어쓰기, C ABI
-engine/    Python 엔진 서비스(Kiwi 띄어쓰기 규칙, 한자·이모지·단위·날짜 후보)
+core/      Rust 코어: 자모·두벌식 조합기, 입력 세션 상태 기계, 띄어쓰기 엔진, C ABI
+engine/    Python 후보 서비스(한자·이모지·단위·날짜, 경계 학습)
 macos/     Swift + InputMethodKit 입력기, 빌드·패키지 스크립트
 windows/   TSF 입력기(C++), 설정 프로그램, Inno Setup 설치 프로그램
 linux/     IBus 어댑터·격리 시험 (실험 구현)
 packaging/ 설치 패키지 리소스, 설치 후 스크립트, 제거 스크립트
-tools/     모델 변환, 라이선스 수집, 개인정보 검사
+tools/     모델 학습·평가, 라이선스 수집, 개인정보 검사
 docs/      설계·서명·라이선스·개인정보 문서
 ```
 
@@ -101,12 +100,11 @@ docs/      설계·서명·라이선스·개인정보 문서
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r engine/requirements.lock
-MODEL=none FONTS=none REFINER= ARCHS=arm64 \
+MODEL=none FONTS=none ARCHS=arm64 \
   ENGINE_PYTHON="$PWD/.venv/bin/python" ./macos/build.sh
 ```
 
-이 구성에는 매무시의 경량·경계 보정 모델과 번들 글꼴이 들어가지 않습니다.
-Intel Mac용 경량 엔진 빌드에는 별도 모델 준비가 필요합니다.
+이 구성에는 띄어쓰기 모델과 번들 글꼴이 들어가지 않아 헬퍼가 대신 띄어씁니다.
 모델이 준비된 빌드와 배포 패키지 조립은 [개발 안내](docs/DEVELOPMENT.md)와
 [모델 안내](models/README.md)를 참고하세요.
 배포물에는 `tools/privacy_scan.py`를 통한 개인정보 검사를 적용합니다.

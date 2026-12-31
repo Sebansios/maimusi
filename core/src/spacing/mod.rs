@@ -1,11 +1,15 @@
-//! Spacing: the light in-process model plus text-level handling shared by
-//! every backend (manual spaces, punctuation, protected non-Korean text).
+//! Spacing: the character tagger (`tagger`) reads a line together with its
+//! dictionary, the user's settings and words (`rules`) decide each gap, and
+//! addresses, numbers and file names (`protected`) stay as typed.
 
-pub mod model;
-pub mod morph;
+pub mod mapped;
+pub mod protected;
+pub mod rules;
+pub mod tagger;
 
 use crate::jamo::is_hangul_letter;
-pub use model::NgramModel;
+pub use rules::Rules;
+pub use tagger::Tagger;
 
 /// Characters the model sees. Everything else is copied through verbatim.
 fn is_prose(c: char) -> bool {
@@ -131,20 +135,131 @@ fn merge_spaces(original: &str, spaced: &str) -> String {
     out
 }
 
-/// Light engine: the n-gram model applied through `space_text`.
-pub struct LightSpacer {
-    pub model: NgramModel,
+/// Names of the conversion candidates (특수문자, 대문자알파 …; `ALIASES` and
+/// `GROUPS` in engine/hangul_ime/symbols.py). Typed alone, one stays whole so
+/// that its candidates can be found.
+fn is_conversion_name(text: &str) -> bool {
+    include_str!("names.txt").lines().any(|name| name == text)
 }
 
-impl LightSpacer {
-    pub fn new(model: NgramModel) -> Self {
-        LightSpacer { model }
+/// The spacing engine: the tagger's reading of a line, then the user's rules.
+pub struct Engine {
+    tagger: Tagger,
+    rules: Rules,
+    /// The user's own words as extra dictionary entries.
+    own: std::collections::HashMap<u64, u16>,
+}
+
+impl Engine {
+    pub fn new(tagger: Tagger) -> Engine {
+        Engine { tagger, rules: Rules::default(), own: Default::default() }
+    }
+
+    pub fn configure(&mut self, rules: Rules) {
+        self.own = own_words(&rules);
+        self.rules = rules;
     }
 
     pub fn space(&self, text: &str) -> String {
-        let spaced = space_text(text, |run| self.model.space_run(run));
-        checked(text, Some(spaced))
+        self.space_with(text, &self.rules, &self.own)
     }
+
+    /// Space with other settings, e.g. for the example in the settings window.
+    pub fn preview(&self, text: &str, rules: &Rules) -> String {
+        self.space_with(text, rules, &own_words(rules))
+    }
+
+    fn space_with(&self, text: &str, rules: &Rules, own: &std::collections::HashMap<u64, u16>) -> String {
+        if !rules.enabled || is_conversion_name(text) {
+            return text.to_string();
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = String::with_capacity(text.len() + text.len() / 4);
+        let mut i = 0;
+        while i < chars.len() {
+            // Layout (line breaks, tabs, runs of spaces) separates lines of
+            // prose and is copied as it is.
+            let layout = |i: usize| {
+                chars[i].is_whitespace()
+                    && (chars[i] != ' ' || i == 0 || i + 1 == chars.len() || chars[i - 1].is_whitespace() || chars[i + 1].is_whitespace())
+            };
+            if layout(i) {
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            let end = (i..chars.len()).find(|&k| layout(k)).unwrap_or(chars.len());
+            self.space_line(&chars[i..end], rules, own, &mut out);
+            i = end;
+        }
+        out
+    }
+
+    /// The tagger's reading. It does not see letters typed twice: 국밥ㅂ, 야ㅏㅏ.
+    fn read(&self, letters: &[char], typed: &[bool], own: &std::collections::HashMap<u64, u16>) -> Vec<tagger::Gap> {
+        let mut last = ' ';
+        let kept: Vec<usize> = (0..letters.len())
+            .filter(|&i| {
+                let again = !typed[i] && repeats(last, letters[i]);
+                if !again {
+                    last = letters[i];
+                }
+                !again
+            })
+            .collect();
+        if kept.len() == letters.len() {
+            return self.tagger.read(letters, typed, own);
+        }
+        let (l, t): (Vec<char>, Vec<bool>) = kept.iter().map(|&i| (letters[i], typed[i])).unzip();
+        let mut gaps = vec![tagger::Gap::default(); letters.len()];
+        for (i, gap) in kept.into_iter().zip(self.tagger.read(&l, &t, own)) {
+            gaps[i] = gap;
+        }
+        gaps
+    }
+
+    fn space_line(&self, line: &[char], rules: &Rules, own: &std::collections::HashMap<u64, u16>, out: &mut String) {
+        if !line.iter().any(|&c| is_hangul_letter(c)) {
+            return out.extend(line);
+        }
+        let (mut letters, mut typed) = (Vec::new(), Vec::new());
+        // Letters whose gap in front must stay as typed.
+        let (mut fixed, ranges) = (Vec::new(), protected::protected_ranges(line));
+        for (at, &c) in line.iter().enumerate() {
+            if c != ' ' {
+                fixed.push(ranges.iter().any(|&(a, b)| a < at && at <= b));
+                typed.push(at > 0 && line[at - 1] == ' ' && (rules.keep_typed_spaces || *fixed.last().unwrap()));
+                letters.push(c);
+            }
+        }
+        let gaps = self.read(&letters, &typed, own);
+        let cut = rules.decide(&letters, &typed, &gaps, |w| self.tagger.classes_of(w));
+        for (i, &c) in letters.iter().enumerate() {
+            if if fixed[i] { typed[i] } else { cut[i] } {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+    }
+}
+
+/// `letter` alone repeats the end of the syllable before it. ㅠㅠ, ㅋㅋ and ㅎㅎ
+/// are words of their own.
+fn repeats(syllable: char, letter: char) -> bool {
+    if !('가'..='힣').contains(&syllable) || "ㅠㅜㅋㅎ".contains(letter) {
+        return false;
+    }
+    const FINALS: &str = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+    let k = syllable as u32 - '가' as u32;
+    let end = match k % 28 {
+        0 => char::from_u32('ㅏ' as u32 + k / 28 % 21),
+        f => FINALS.chars().nth(f as usize),
+    };
+    end == Some(letter)
+}
+
+fn own_words(rules: &Rules) -> std::collections::HashMap<u64, u16> {
+    rules.words.iter().map(|w| (tagger::key_of(w), tagger::class::NEW)).collect()
 }
 
 #[cfg(test)]
@@ -162,6 +277,18 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn conversion_names_stay_whole() {
+        assert!(is_conversion_name("특수문자") && is_conversion_name("히라가나"));
+        assert!(!is_conversion_name("특수문자를") && !is_conversion_name(""));
+    }
+
+    #[test]
+    fn letters_typed_twice() {
+        assert!(repeats('밥', 'ㅂ') && repeats('야', 'ㅑ') && repeats('할', 'ㄹ') && repeats('와', 'ㅘ'));
+        assert!(!repeats('유', 'ㅠ') && !repeats('밥', 'ㅏ') && !repeats('가', 'ㄱ') && !repeats('a', 'ㅏ'));
     }
 
     #[test]

@@ -24,8 +24,8 @@ $Dist = "$Root\build\windows\dist"
 foreach ($arch in 'x64', 'x86', 'arm64') {
     if (-not (Test-Path "$Stage\$arch\MaimusiTIP.dll")) { throw "not built: $Stage\$arch (run windows\build.ps1)" }
 }
-if (-not (Test-Path "$Stage\engine\MaimusiEngine.exe")) { Write-Warning 'no CharTec engine in the stage (light engine only)' }
-if (-not (Test-Path "$Stage\spacing.hspm")) { Write-Warning 'no light model in the stage (CharTec engine only)' }
+if (-not (Test-Path "$Stage\engine\MaimusiEngine.exe")) { Write-Warning 'no engine process in the stage (no conversion candidates)' }
+if (-not (Test-Path "$Stage\spacing.hctg")) { throw 'no spacing model in the stage' }
 
 Write-Host '== privacy scan (staged files)'
 & $Python "$Root\tools\privacy_scan.py" $Stage

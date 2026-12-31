@@ -211,7 +211,7 @@ enum Wordbook {
                 // 고른 폴더가 지워졌거나 외장 디스크가 빠졌으면 새로 만들지 않고 알린다.
                 var isDirectory: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-                    throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "고른 폴더를 찾을 수 없습니다"])
+                    throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "선택한 폴더를 찾을 수 없습니다"])
                 }
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let own = filePrefix + id + ".json"

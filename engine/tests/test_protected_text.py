@@ -8,7 +8,7 @@ from hangul_ime.settings import TypographySettings
 
 @pytest.fixture(scope="module")
 def baseline_spacer():
-    return KiwiSpacer(False)
+    return KiwiSpacer()
 
 
 @pytest.mark.parametrize("text", [

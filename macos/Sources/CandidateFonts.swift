@@ -102,7 +102,7 @@ enum CandidateFonts {
     static func status(for family: String?) -> String {
         guard let family, aliases[family] != nil else { return "시스템 글꼴" }
         if let name = installed[family] { return "설치된 \(name) 사용" }
-        if usingDownloaded.contains(family) { return "받아 둔 전체 글꼴 사용" }
+        if usingDownloaded.contains(family) { return "다운로드한 전체 글꼴 사용" }
         if downloading.contains(family) { return "확장 한자 글꼴을 받는 중" }
         return Settings.shared.bool("fontAutoDownload")
             ? "기본 글꼴 사용. 확장 한자가 처음 나오면 전체 글꼴(\(sizeText(family)))을 받습니다."

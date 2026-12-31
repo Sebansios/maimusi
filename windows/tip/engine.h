@@ -1,12 +1,12 @@
 // Spacing and candidate services shared by every input context in this process.
 //
-// The CharTec (Kiwi) engine is one process per user, MaimusiEngine.exe, shared
-// by all applications over a named pipe (engine/hangul_ime/pipe_service.py).
-// The first input method that needs it starts it; in AppContainer and
-// low-integrity applications the input method only uses an engine that is
-// already running, for spacing and candidates. Requests wait at most a
-// short timeout; the built-in light model answers when the engine is not
-// ready, so a slow or missing engine never blocks typing for long.
+// Spacing runs inside this DLL (core/src/spacing) with the model file mapped
+// into memory. Conversion candidates come from one process per user,
+// MaimusiEngine.exe, shared by all applications over a named pipe
+// (engine/hangul_ime/pipe_service.py). The first input method that needs it
+// starts it; in AppContainer and low-integrity applications the input method
+// only uses one that is already running. Requests wait at most a short
+// timeout. A build without the model lets that process space text too.
 #pragma once
 
 #include <windows.h>
@@ -36,7 +36,8 @@ public:
     // Increases whenever the settings file changes.
     unsigned generation();
 
-    bool lightAvailable();
+    // Whether the spacing model is there.
+    bool builtIn();
     bool kiwiInstalled() const { return !engineExe_.empty(); }
     // AppContainer or low integrity: uses an engine that is already running
     // but never starts or configures it, and cannot save settings.
@@ -76,7 +77,11 @@ private:
 
     std::string space(const std::string &text, bool &ok);
     std::string candidates(const std::string &word);
-    std::string lightSpace(const std::string &text, bool &ok);
+    std::string builtInSpace(const std::string &text, bool &ok);
+    // Whether the text is a hanja gloss (훈음), which stays unspaced.
+    bool isGloss(const std::string &text);
+    // Without conversion candidates the engine process is not started.
+    bool needsEngine() { return !builtIn() || settings().getBool("candidatesEnabled"); }
 
     // All under mutex_.
     bool connectLocked();
@@ -99,6 +104,7 @@ private:
     std::mutex spacerMutex_;
     hc_spacer *spacer_ = nullptr;
     bool spacerTried_ = false;
+    unsigned spacerGeneration_ = 0;  // settings the spacer was given
 
     PipeConnection pipe_;
     unsigned configuredGeneration_ = 0;

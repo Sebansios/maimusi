@@ -88,6 +88,15 @@ def test_service_gloss_option_and_preview_spacing():
     assert service.handle({"op": "candidates", "word": "살찔비"})["items"][0] == "肥"
     with pytest.raises(ValueError):
         service.handle({"op": "configure", "hanja_gloss": "yes"})
+
+
+def test_core_asks_whether_text_is_a_gloss():
+    from hangul_ime.ime_service import Service
+    service = Service()
+    assert service.handle({"op": "gloss", "text": "배울학학교교"}) == {"whole": False}
+    service.handle({"op": "configure", "hanja_gloss": True})
+    assert service.handle({"op": "gloss", "text": "배울학학교교"}) == {"whole": True}
+    assert service.handle({"op": "gloss", "text": "나는학교에간다"}) == {"whole": False}
     # 설정 창 예문: 요청에 실은 규칙으로만 띄우고 저장된 규칙은 바꾸지 않는다.
     text = "국어사전을펴놓고사과10개를먹어보았다"
     joined = {"auxiliaries": "join", "compound": "join", "number_units": "join"}

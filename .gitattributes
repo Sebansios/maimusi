@@ -10,7 +10,7 @@
 *.iss text eol=crlf
 *.cmd text eol=crlf
 *.npz binary
-*.hspm binary
+*.hctg binary
 *.ico binary
 *.icns binary
 *.car binary

@@ -7,6 +7,7 @@
 <li>Choose <b>@NAME_EN@ (2-Set)</b> from the Input menu in the menu bar.</li>
 <li>If it is not listed, add it in <b>System Settings › Keyboard › Input Sources › Edit… › ＋ › Korean</b>.
 If it still does not appear, log out and log back in.</li>
+<li>After an update there is no need to remove the input source and add it again. The new version is used right away.</li>
 </ol>
 
 <h2>Basics</h2>
@@ -19,7 +20,7 @@ If it still does not appear, log out and log back in.</li>
 <tr><td><kbd>Esc</kbd></td><td>Restores the text as typed.</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>Space</kbd></td><td>Types a literal space.</td></tr>
 </table>
-<p class="note">The first Space may take a second or two while the @ENGINE_EN@ engine loads.
+<p class="note">The first Hanja, emoji and symbol candidates may take a second or two to appear.
 More options are under <b>Settings…</b> in the Input menu.</p>
 
 <h2>Feedback</h2>

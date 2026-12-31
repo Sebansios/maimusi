@@ -4,19 +4,17 @@
 #                                            (ARM64 apps and x64 apps under emulation)
 #   MaimusiSettings.exe                      settings and user-level registration
 #   engine\MaimusiEngine.exe (+ _internal)   CharTec (Kiwi) engine server, if built
-#   spacing.hspm                             light model, if present
+#   spacing.hctg                             spacing model, if present
 #   README.txt, Licenses\
 #
 # Parameters (all optional):
-#   -Model <path>    light spacing model (.hspm); default build\models\nikl-morph.hspm,
-#                    "none" builds without it (CharTec engine only)
+#   -Model <path>    spacing model (.hctg); default build\models\spacing.hctg,
+#                    "none" builds without it (the engine process spaces text)
 #   -EnginePython <python.exe>   Python with engine\requirements.lock; builds the engine
-#   -Refiner <dir>   directory holding boundary-refiner.npz to bundle in the engine
 #   -ReuseEngine     reuse build\windows\engine\dist if its version matches
 param(
     [string]$Model = '',
     [string]$EnginePython = '',
-    [string]$Refiner = '',
     [switch]$ReuseEngine
 )
 $ErrorActionPreference = 'Stop'
@@ -39,7 +37,7 @@ $V = Read-Env "$Root\packaging\version.env"
 $Version = $V.VERSION; $Build = $V.VERSION_BUILD
 $Stage = "$Out\stage\$Version"
 $Copyright = "Copyright © $($P.COPYRIGHT_YEAR) $($P.PUBLISHER_KO)"
-if (-not $Model) { $Model = "$Root\build\models\nikl-morph.hspm" }
+if (-not $Model) { $Model = "$Root\build\models\spacing.hctg" }
 
 # --- generated headers and resources
 $Gen = "$Out\gen"
@@ -162,7 +160,7 @@ foreach ($arch in @(@{ vc = 'x64'; rust = 'x86_64-pc-windows-msvc'; dir = 'x64' 
             if ($LASTEXITCODE) { throw 'rc failed' }
             $sobjs = Get-ChildItem "$sobj\*.obj" | ForEach-Object FullName
             & link.exe @linkCommon /SUBSYSTEM:WINDOWS "/OUT:$Stage\MaimusiSettings.exe" "/PDB:$sobj\MaimusiSettings.pdb" `
-                $sobjs "$sobj\MaimusiSettings.res" kernel32.lib user32.lib gdi32.lib advapi32.lib ole32.lib `
+                $sobjs "$sobj\MaimusiSettings.res" $coreLib ntdll.lib bcrypt.lib userenv.lib ws2_32.lib synchronization.lib kernel32.lib user32.lib gdi32.lib advapi32.lib ole32.lib `
                 oleaut32.lib uuid.lib shell32.lib shlwapi.lib comctl32.lib dwmapi.lib d2d1.lib dwrite.lib windowscodecs.lib
             if ($LASTEXITCODE) { throw 'link failed' }
         }
@@ -195,12 +193,12 @@ Use-VcEnv 'x64_arm64' {
     if ($LASTEXITCODE) { throw 'link failed (arm64x)' }
 }
 
-# --- light model
+# --- spacing model
 if ($Model -ne 'none') {
     if (Test-Path $Model) {
-        Copy-Item $Model "$Stage\spacing.hspm"
+        Copy-Item $Model "$Stage\spacing.hctg"
     } else {
-        Write-Warning "light model not found: $Model (see models\README.md); building without it"
+        throw "missing spacing model: $Model (see models\README.md)"
     }
 }
 
@@ -216,7 +214,7 @@ Copy-Item "$Root\core\vendor\unicode-segmentation-1.12.0\LICENSE-*" "$lic\unicod
     "NAME_KO=$($P.PRODUCT_NAME_KO)" "NAME_EN=$($P.PRODUCT_NAME_EN)" "PUBLISHER=$($P.PUBLISHER_KO)" `
     "COPYRIGHT=$Copyright" "WEBSITE=$($P.WEBSITE)" "SUPPORT_EMAIL=$($P.SUPPORT_EMAIL)"
 if ($LASTEXITCODE) { throw 'licence render failed' }
-# README.txt (usage, requirements and the NIKL attribution), with a byte order
+# README.txt (usage, requirements and the sources of the model), with a byte order
 # mark so every Notepad reads it as UTF-8.
 & python "$Root\packaging\render.py" "$Root\packaging\windows\README.txt.in" "$Gen\README.txt" `
     "NAME_KO=$($P.PRODUCT_NAME_KO)" "VERSION=$Version" "TAGLINE_KO=$($P.TAGLINE_KO)" "ENGINE_KO=$($P.ENGINE_NAME_KO)" `
@@ -232,13 +230,13 @@ if ($EnginePython) {
     if ($ReuseEngine -and (Test-Path $stamp) -and ((Get-Content $stamp) -eq "$($V.ENGINE_VERSION)+$Build")) {
         Write-Host '== engine (reused)'
     } else {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\build_engine.ps1" -Python $EnginePython -Refiner $Refiner
+        & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\build_engine.ps1" -Python $EnginePython
         if ($LASTEXITCODE) { throw 'engine build failed' }
     }
     Copy-Item -Recurse $dist "$Stage\engine"
     Copy-Item -Recurse "$Out\engine\licenses" "$lic\engine"
 } else {
-    Write-Host '   (no -EnginePython: light engine only)'
+    Write-Host '   (no -EnginePython: no conversion candidates)'
 }
 
 Write-Host "== built $Stage ($Version, build $Build)"

@@ -8,9 +8,9 @@
 #   BUNDLE_ID      bundle identifier; must contain ".inputmethod."
 #   SIGN_IDENTITY  codesign identity; "-" (default) signs ad hoc
 #   ENGINE_PYTHON  Python with kiwipiepy, pint, regex, korean-lunar-calendar
-#                  and PyInstaller; builds the Kiwi helper. Unset: light only.
-#   MODEL          light spacing model (.hspm); default build/models/nikl-morph.hspm.
-#                  "none" builds without it (Kiwi only; Apple Silicon only).
+#                  and PyInstaller; builds the candidate helper. Unset: no helper.
+#   MODEL          spacing model (.hctg); default build/models/spacing.hctg.
+#                  "none" builds without it (the helper spaces text; Apple Silicon only).
 #   ARCHS          "arm64 x86_64" (default) or a subset
 #   REUSE_ENGINE   1: reuse build/engine.noindex/dist/HangulEngine.app if present
 #   FONTS          candidate-window fonts (Noto Sans/Serif CJK KR subsets, SIL OFL 1.1);
@@ -25,7 +25,7 @@ python3 "$ROOT/tools/versions.py" check
 OUT="$ROOT/build/macos.noindex"
 APP="$OUT/HangulSpacing.app"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
-MODEL="${MODEL:-$ROOT/build/models/nikl-morph.hspm}"
+MODEL="${MODEL:-$ROOT/build/models/spacing.hctg}"
 ARCHS="${ARCHS:-arm64 x86_64}"
 MIN_MACOS=13.0
 BUILD="$VERSION_BUILD"
@@ -33,7 +33,7 @@ COPYRIGHT="${COPYRIGHT:-Copyright © $COPYRIGHT_YEAR $PUBLISHER. All rights rese
 
 case "$BUNDLE_ID" in *.inputmethod.*) ;; *) echo "BUNDLE_ID must contain .inputmethod." >&2; exit 1;; esac
 if [ "$MODEL" != none ]; then
-    [ -f "$MODEL" ] || { echo "missing light model: $MODEL (see models/README.md)" >&2; exit 1; }
+    [ -f "$MODEL" ] || { echo "missing spacing model: $MODEL (see models/README.md)" >&2; exit 1; }
 fi
 
 mkdir -p "$OUT/obj"
@@ -96,7 +96,7 @@ done
 # Assets.car: macOS 26부터 쓰는 층 아이콘(다크용 포함). AppIcon.icns는 그 전 macOS와 층 아이콘을 읽지 않는 곳에서 쓴다.
 cp "$ROOT"/packaging/icon/{AppIcon.icns,Assets.car,MenuIconTemplate.tiff} "$APP/Contents/Resources/"
 
-[ "$MODEL" = none ] || cp "$MODEL" "$APP/Contents/Resources/spacing.hspm"
+[ "$MODEL" = none ] || cp "$MODEL" "$APP/Contents/Resources/spacing.hctg"
 python3 "$ROOT/packaging/render.py" "$ROOT/packaging/macos/uninstall.command.in" "$APP/Contents/Resources/uninstall.command" \
     "NAME_EN=$PRODUCT_NAME_EN" "APP_BUNDLE=$APP_BUNDLE" "LEGACY_APP_BUNDLE=$LEGACY_APP_BUNDLE" \
     "BUNDLE_ID=$BUNDLE_ID" "LEGACY_BUNDLE_ID=$LEGACY_BUNDLE_ID"

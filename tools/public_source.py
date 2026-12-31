@@ -18,7 +18,7 @@ PRIVATE_PARTS = {'.git', '.claude', '.codex', '.agents', '.cursor', '.paseo',
                  'internal', 'local', 'build', 'target', 'dist', 'corpora', 'data'}
 PRIVATE_NAMES = {'agents.md', 'claude.md', 'gemini.md', 'memory.md', '.cursorrules',
                  'paseo.json', 'copilot-instructions.md', '.env'}
-PRIVATE_SUFFIXES = {'.hspm', '.npz', '.pem', '.key', '.p12', '.pfx', '.keystore',
+PRIVATE_SUFFIXES = {'.hctg', '.hspm', '.npz', '.pem', '.key', '.p12', '.pfx', '.keystore',
                     '.mobileprovision', '.pyc', '.log'}
 PRIVATE_DOCS = ('docs/spacing-evaluation/*', 'docs/*RESEARCH*.md',
                 'docs/research-*.md', 'docs/SPACING_EVALUATION*.md',

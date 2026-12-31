@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "../common/candidateview.h"
-#include "../common/enginepipe.h"
+#include "../../core/include/hangul_core.h"
 #include "../common/graphics.h"
 #include "../common/settings.h"
 #include "../common/text.h"
@@ -38,9 +38,9 @@ const wchar_t kTip[] = L"0412:{1A36DDCD-E1AE-4B54-AAF1-EF5418F4B25B}{3BE0990F-74
 const wchar_t kSample[] = L"국어사전을펴놓고사과10개를먹어보았다";
 
 enum : int {
-    kEngineKiwi = 100, kEngineLight, kIdle, kConvertOnSpace, kSpaceInConversion, kEnterPasses, kImplicit,
-    kCandidates, kRightAlt, kCandidatePreset, kCandidateSize, kCandidatePreview, kPresentation, kForms, kGloss,
-    kConsonants, kAux, kCompound, kNumberUnits,
+    kIdle = 100, kConvertOnSpace, kSpaceInConversion, kEnterPasses, kImplicit,
+    kRejoin, kCandidates, kRightAlt, kCandidatePreset, kCandidateSize, kCandidatePreview, kPresentation, kForms, kGloss,
+    kConsonants, kRevised, kMcCune, kYale, kAux, kCompound, kNumberUnits,
     kPreviewEdit, kPreviewResult, kWordEdit, kWordAdd, kWordList, kWordRemove, kRemember, kLearnedList,
     kLearnedRemove, kLearnedCount, kForget, kExport, kImport, kSyncFolderText, kSyncChoose, kSyncNow, kSyncStop,
     kPrivacyOpen, kLicenses, kLink,
@@ -50,7 +50,6 @@ constexpr int kSecondaryBase = 800, kNoteBase = 900;
 enum : int { kWordbookMessage = kSecondaryBase, kSyncStatus, kPreviewNote, kCandidateSummary, kPrivacyStored, kPrivacyOut };
 
 enum : UINT_PTR { kTimerReload = 1, kTimerPreview, kTimerSync };
-constexpr UINT kPreviewDone = WM_APP + 1;  // wParam: request number, lParam: std::wstring* or null
 constexpr UINT kSyncDone = WM_APP + 2;
 
 struct Choice {
@@ -58,13 +57,33 @@ struct Choice {
     const wchar_t *label;
 };
 
-const Choice kRuleModes[] = {{"separate", L"띄어 쓰기"}, {"join", L"허용 범위에서 붙이기"}, {"model", L"모델 판단"}};
+// 한글 맞춤법 제47항(보조 용언)과 제43항(단위 명사)은 띄어 쓰기가 원칙이고 붙여 쓰기를 허용한다.
+const Choice kAuxModes[] = {{"separate", L"띄어 쓰기 (원칙)"},
+                            {"join", L"붙여 쓰기 (허용 범위)"},
+                            {"join_all", L"항상 붙여 쓰기"},
+                            {"model", L"자동 (문맥에 따라)"}};
+const Choice kCompoundModes[] = {{"separate", L"띄어 쓰기"},
+                                 {"join", L"붙여 쓰기 (사전 등재어)"},
+                                 {"model", L"자동 (문맥에 따라)"}};
+const Choice kNumberUnitModes[] = {{"separate", L"띄어 쓰기 (원칙)"},
+                                   {"join", L"붙여 쓰기 (허용)"},
+                                   {"model", L"자동 (문맥에 따라)"}};
 const Choice kSpaceModes[] = {{"cycle", L"선택 어절의 다음 후보"}, {"commit", L"확정하고 공백 입력"}};
 const Choice kPresentations[] = {{"hanja", L"한자 — 學校"},
                                  {"hangul_hanja", L"한글(한자) — 학교(學校)"},
                                  {"hanja_hangul", L"한자(한글) — 學校(학교)"},
                                  {"hangulhanja", L"한글한자 — 학교學校"}};
 const Choice kFormChoices[] = {{"education", L"교육용 한자 규범 자형 (強·豐·祕)"}, {"ks", L"KS X 1001 자형 (强·豊·秘)"}};
+// 로마자 표기법마다 공표된 이형(core/src/romanize.rs).
+const Choice kRevisedForms[] = {{"pronunciation", L"발음 기준 (중앙로 jungangno)"},
+                                {"hyphen", L"발음 기준, 붙임표 사용 (중앙로 jung-angno)"},
+                                {"spelling", L"철자 기준, 학술용 (중앙로 jung-anglo)"}};
+const Choice kMcCuneForms[] = {{"1939", L"1939년 원안 (신촌 sinch'on)"},
+                               {"1984", L"1984년 문교부 고시 (신촌 shinch'on)"},
+                               {"1984plain", L"1984년 고시, 부호 생략 (신촌 shinchon)"},
+                               {"north", L"북한 표기법 (신촌 sinchon)"}};
+const Choice kYaleForms[] = {{"wu", L"ㅜ를 항상 wu로 표기 (무슨 mwusun)"},
+                             {"u", L"양순음 뒤의 ㅜ를 u로 표기 (무슨 musun)"}};
 const int kIdleMinutes[] = {10, 20, 60, 0};
 const wchar_t *const kIdleLabels[] = {L"10분 후", L"20분 후", L"60분 후", L"종료하지 않음"};
 
@@ -80,9 +99,12 @@ const ComboBinding kCombos[] = {
     {kSpaceInConversion, "spaceInConversion", kSpaceModes, 2, false},
     {kPresentation, "hanjaPresentation", kPresentations, 4, false},
     {kForms, "hanjaForms", kFormChoices, 2, false},
-    {kAux, "rule.auxiliaries", kRuleModes, 3, true},
-    {kCompound, "rule.compound", kRuleModes, 3, true},
-    {kNumberUnits, "rule.number_units", kRuleModes, 3, true},
+    {kRevised, "romanRevised", kRevisedForms, 3, false},
+    {kMcCune, "romanMcCune", kMcCuneForms, 4, false},
+    {kYale, "romanYale", kYaleForms, 2, false},
+    {kAux, "rule.auxiliaries", kAuxModes, 4, true},
+    {kCompound, "rule.compound", kCompoundModes, 3, true},
+    {kNumberUnits, "rule.number_units", kNumberUnitModes, 3, true},
 };
 
 struct CheckBinding {
@@ -92,6 +114,7 @@ struct CheckBinding {
 
 const CheckBinding kChecks[] = {
     {kConvertOnSpace, "convertOnSpace"}, {kEnterPasses, "enterPassesThrough"}, {kImplicit, "spaceImplicitCommits"},
+    {kRejoin, "rejoinAfterBackspace"},
     {kCandidates, "candidatesEnabled"}, {kRightAlt, "rightAltToggles"}, {kConsonants, "symbolConsonants"},
     {kGloss, "hanjaGlossSearch"}, {kRemember, "rememberBoundaries"},
 };
@@ -101,11 +124,10 @@ HFONT g_font = nullptr, g_bold = nullptr, g_small = nullptr;
 int g_dpi = 96;
 Settings g_settings;
 unsigned long long g_stamp = 0;
-bool g_kiwi = false, g_light = false;
+bool g_kiwi = false;             // the program that finds candidates is installed
+hc_spacer *g_spacer = nullptr;  // the spacing engine
 std::wstring g_dir;
 std::vector<LearnedBoundary> g_learnedShown;  // list order (latest first)
-std::atomic<int> g_previewRequest{0};
-bool g_previewShown = false;
 std::atomic<bool> g_syncing{false};
 
 int S(int v) { return MulDiv(v, g_dpi, 96); }
@@ -182,9 +204,16 @@ void check(int id, const std::wstring &text, int x, int &y) {
 }
 
 void combo(int id, const std::wstring &label, int x, int &y) {
-    add(L"STATIC", label, SS_CENTERIMAGE, -1, x, y, 150, 26);
-    add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, id, x + 150, y, kContentW - 150, 240);
+    add(L"STATIC", label, SS_CENTERIMAGE, -1, x, y, 160, 26);
+    add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, id, x + 160, y, kContentW - 160, 240);
     y += 34;
+}
+
+// For long choices: the label above, the list over the whole width.
+void comboBelow(int id, const std::wstring &label, int x, int &y) {
+    add(L"STATIC", label, SS_CENTERIMAGE, -1, x, y, kContentW, 22);
+    add(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, id, x, y + 24, kContentW, 240);
+    y += 58;
 }
 
 void button(int id, const std::wstring &text, int x, int y, int w) {
@@ -210,7 +239,7 @@ std::wstring localTime(double seconds) {
 
 void updateSyncControls() {
     std::wstring folder = widen(g_settings.getString("syncFolder"));
-    std::wstring shown = L"폴더를 고르지 않았습니다";
+    std::wstring shown = L"폴더를 선택하지 않았습니다";
     if (!folder.empty()) {
         wchar_t compact[MAX_PATH] = L"";
         PathCompactPathExW(compact, folder.c_str(), 52, 0);
@@ -221,13 +250,13 @@ void updateSyncControls() {
     if (!folder.empty()) {
         std::string error = g_settings.getString("syncError");
         double last = g_settings.getNumber("syncLast");
-        status = g_syncing ? L"맞추는 중…"
-                 : !error.empty() ? L"맞추지 못했습니다: " + widen(error)
-                 : last <= 0      ? L"아직 맞추지 않았습니다"
-                                  : L"마지막으로 맞춘 때: " + localTime(last);
+        status = g_syncing ? L"동기화하는 중…"
+                 : !error.empty() ? L"동기화하지 못했습니다: " + widen(error)
+                 : last <= 0      ? L"아직 동기화하지 않았습니다"
+                                  : L"마지막 동기화: " + localTime(last);
     }
     SetDlgItemTextW(g_window, kSyncStatus, status.c_str());
-    SetDlgItemTextW(g_window, kSyncChoose, folder.empty() ? L"폴더 고르기…" : L"바꾸기…");
+    SetDlgItemTextW(g_window, kSyncChoose, folder.empty() ? L"폴더 선택…" : L"폴더 변경…");
     EnableWindow(GetDlgItem(g_window, kSyncNow), !folder.empty() && !g_syncing);
     EnableWindow(GetDlgItem(g_window, kSyncStop), !folder.empty());
 }
@@ -245,12 +274,9 @@ void loadControls() {
     for (int i = 0; i < 4; ++i)
         if (kIdleMinutes[i] == idle) idleSel = i;
     ComboBox_SetCurSel(GetDlgItem(g_window, kIdle), idleSel);
-    bool kiwi = g_settings.engine() == "kiwi" || !g_light;
-    if (HWND r = GetDlgItem(g_window, kEngineKiwi)) Button_SetCheck(r, kiwi);
-    if (HWND r = GetDlgItem(g_window, kEngineLight)) Button_SetCheck(r, !kiwi);
-    EnableWindow(GetDlgItem(g_window, kIdle), g_kiwi && kiwi);
     bool candidates = g_settings.getBool("candidatesEnabled");
-    for (int id : {kPresentation, kForms, kGloss, kConsonants}) EnableWindow(GetDlgItem(g_window, id), candidates);
+    EnableWindow(GetDlgItem(g_window, kIdle), g_kiwi && (candidates || !g_spacer));
+    for (int id : {kPresentation, kForms, kGloss, kConsonants, kRevised, kMcCune, kYale}) EnableWindow(GetDlgItem(g_window, id), candidates);
     std::string presetId = cand::presetId(g_settings);
     const auto &presets = cand::presets();
     for (size_t i = 0; i < presets.size(); ++i)
@@ -281,7 +307,7 @@ void loadControls() {
     SetDlgItemTextW(g_window, kPrivacyStored, (L"설정, 단어 " + std::to_wstring(words.size()) + L"개, 기억한 띄어쓰기 " +
                                                std::to_wstring(learned.size()) + L"개")
                                                   .c_str());
-    SetDlgItemTextW(g_window, kPrivacyOut, g_settings.getString("syncFolder").empty() ? L"없음" : L"단어장 맞추기: 고른 폴더");
+    SetDlgItemTextW(g_window, kPrivacyOut, g_settings.getString("syncFolder").empty() ? L"없음" : L"사용자 사전 동기화: 선택한 폴더");
     updateSyncControls();
 }
 
@@ -442,80 +468,30 @@ void rebuild();
 
 // MARK: Spacing example
 
-// Starts the user's engine server (the input method would start it on the first Space anyway).
-void startEngine(const std::wstring &exe, const std::wstring &pipe, const std::wstring &mutex, int idle) {
-    std::wstring dir = exe.substr(0, exe.find_last_of(L'\\'));
-    std::wstring cmd = L"\"" + exe + L"\" --pipe \"" + pipe + L"\" --mutex \"" + mutex + L"\" --idle-minutes " +
-                       std::to_wstring(std::max(0, idle));
-    STARTUPINFOW si{sizeof si};
-    PROCESS_INFORMATION pi{};
-    DWORD flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_BREAKAWAY_FROM_JOB;
-    BOOL ok = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, flags, nullptr, dir.c_str(), &si, &pi);
-    if (!ok && GetLastError() == ERROR_ACCESS_DENIED)
-        ok = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, flags & ~CREATE_BREAKAWAY_FROM_JOB, nullptr,
-                            dir.c_str(), &si, &pi);
-    if (ok) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    }
-}
-
 void schedulePreview() { SetTimer(g_window, kTimerPreview, 250, nullptr); }
 
-// Spaces the example with the rules as they are now (`spacing` of the
-// `space` request, used for this request only), on a thread of its own.
+// Spaces the example with the rules as they are now.
 void startPreview() {
     KillTimer(g_window, kTimerPreview);
+    if (!g_spacer) {
+        SetDlgItemTextW(g_window, kPreviewResult, L"이 설치본에는 찰떡 엔진이 없습니다");
+        return;
+    }
     wchar_t buf[512];
     GetDlgItemTextW(g_window, kPreviewEdit, buf, 512);
     std::wstring text = buf;
     if (text.find_first_not_of(L" \t") == std::wstring::npos) text = kSample;
-    int request = ++g_previewRequest;
-    if (!g_kiwi) {
-        SetDlgItemTextW(g_window, kPreviewResult, L"이 설치본에는 찰떡 엔진이 없습니다");
-        return;
-    }
-    if (!g_previewShown) SetDlgItemTextW(g_window, kPreviewResult, L"찰떡 엔진이 준비되면 결과가 보입니다");
-    Json rules = g_settings.spacingRules();
-    std::string utf8 = narrow(text);
-    std::wstring exe = g_dir + L"engine\\MaimusiEngine.exe";
-    int idle = g_settings.getInt("idleUnloadMinutes");
-    std::thread([request, rules, utf8, exe, idle] {
-        std::wstring sid = currentUserSid();
-        std::wstring pipe = L"\\\\.\\pipe\\Maimusi.Engine." + sid, mutex = L"Local\\Maimusi.Engine." + sid;
-        PipeConnection conn;
-        bool open = conn.open(pipe);
-        if (!open) {
-            if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, mutex.c_str())) {
-                CloseHandle(m);  // already starting
-            } else {
-                startEngine(exe, pipe, mutex, idle);
-            }
-            for (int i = 0; i < 300 && !open && request == g_previewRequest; ++i) {
-                Sleep(100);
-                open = conn.open(pipe);
-            }
-        }
-        std::wstring *result = nullptr;
-        if (open && request == g_previewRequest) {
-            Json req = Json::object();
-            req.set("op", "space");
-            req.set("text", utf8);
-            req.set("spacing", rules);
-            Json reply;
-            if (conn.request(std::move(req), 5000, reply) && reply["text"].isString())
-                result = new std::wstring(widen(reply["text"].asString()));
-        }
-        if (!PostMessageW(g_window, kPreviewDone, static_cast<WPARAM>(request), reinterpret_cast<LPARAM>(result)))
-            delete result;
-    }).detach();
+    char *raw = hc_spacer_preview(g_spacer, g_settings.rulesText().c_str(), narrow(text).c_str());
+    if (!raw) return;
+    SetDlgItemTextW(g_window, kPreviewResult, widen(raw).c_str());
+    hc_string_free(raw);
 }
 
 // MARK: Wordbook files and the sync folder
 
 void showWordbookMessage(const std::wstring &text) { SetDlgItemTextW(g_window, kWordbookMessage, text.c_str()); }
 
-const COMDLG_FILTERSPEC kJsonTypes[] = {{L"매무시 단어장 (*.json)", L"*.json"}};
+const COMDLG_FILTERSPEC kJsonTypes[] = {{L"매무시 사용자 사전 (*.json)", L"*.json"}};
 
 std::wstring pickFile(bool save) {
     IFileDialog *dialog = nullptr;
@@ -528,7 +504,7 @@ std::wstring pickFile(bool save) {
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
     dialog->SetFileTypes(1, kJsonTypes);
     dialog->SetDefaultExtension(L"json");
-    if (save) dialog->SetFileName(L"매무시 단어장.json");
+    if (save) dialog->SetFileName(L"매무시 사용자 사전.json");
     IShellItem *item = nullptr;
     PWSTR name = nullptr;
     if (dialog->Show(g_window) == S_OK && SUCCEEDED(dialog->GetResult(&item)) &&
@@ -572,8 +548,8 @@ void chooseSyncFolder() {
     DWORD options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    dialog->SetTitle(L"고른 폴더 안의 ‘Maimusi’ 폴더에 단어장 파일을 둡니다");
-    dialog->SetOkButtonLabel(L"이 폴더로 맞추기");
+    dialog->SetTitle(L"선택한 폴더 안의 ‘Maimusi’ 폴더에 사용자 사전 파일을 둡니다");
+    dialog->SetOkButtonLabel(L"이 폴더와 동기화");
     IShellItem *item = nullptr;
     PWSTR name = nullptr;
     std::string folder;
@@ -618,34 +594,28 @@ void showSettingsFile() {
 void build() {
     int x = kColumnX[0], y = kHeaderH;
     heading(L"띄어쓰기 엔진", x, y);
-    if (g_kiwi && g_light) {
-        add(L"BUTTON", MAIMUSI_ENGINE_KO L" (고정확도, Kiwi 기반)", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, kEngineKiwi,
-            x, y, kContentW, 24);
-        y += 28;
-        add(L"BUTTON", L"경량 (내장)", BS_AUTORADIOBUTTON, kEngineLight, x, y, kContentW, 24);
-        y += 32;
-    }
     std::wstring e = MAIMUSI_ENGINE_KO;
-    note(!g_light ? e + L" 엔진은 Kiwi 형태소 분석기를 바탕으로 띄어씁니다. 실행 중에는 메모리를 600MB 정도 "
-                         L"사용하며, 일정 시간 쓰지 않으면 자동으로 종료됩니다."
-         : g_kiwi ? e + L" 엔진은 정확도가 높지만 실행 중 메모리를 600MB 이상 씁니다. 준비되기 전이나 응답이 "
-                         L"늦으면 경량 엔진이 대신 처리합니다."
-                  : std::wstring(L"이 설치본에는 찰떡 엔진이 없어 경량 엔진만 사용합니다."),
+    note(g_spacer ? e + L" 엔진은 띄어쓰기를 입력기 안에서 직접 처리합니다. 한자·기호 같은 변환 후보는 Kiwi 형태소 분석기를 쓰는 별도 "
+                         L"프로그램이 찾습니다. 이 프로그램은 실행 중에 메모리를 600MB 정도 쓰고, 일정 시간 쓰지 않으면 자동으로 종료됩니다."
+                  : e + L" 엔진은 Kiwi 형태소 분석기로 띄어쓰기를 처리합니다. 실행 중에 메모리를 600MB 정도 "
+                        L"쓰고, 일정 시간 쓰지 않으면 자동으로 종료됩니다.",
          x, y);
-    combo(kIdle, L"쓰지 않을 때 엔진 종료", x, y);
+    combo(kIdle, L"후보 프로그램 종료", x, y);
     for (const wchar_t *l : kIdleLabels) ComboBox_AddString(GetDlgItem(g_window, kIdle), l);
 
     heading(L"키 동작", x, y);
     check(kConvertOnSpace, L"스페이스로 자동 띄어쓰기", x, y);
     combo(kSpaceInConversion, L"변환 중 스페이스", x, y);
-    check(kEnterPasses, L"조합 중 Enter는 확정 후 줄바꿈·전송까지", x, y);
+    check(kEnterPasses, L"Enter로 확정 후 줄바꿈·전송", x, y);
     check(kImplicit, L"방향키·Tab·클릭으로 확정할 때도 띄어쓰기", x, y);
-    check(kCandidates, L"↑↓ 후보 (한자·기호·이모지·단위·날짜)", x, y);
+    check(kRejoin, L"삭제 후 앞 음절에 이어서 조합", x, y);
+    note(L"「마남」에서 「남」을 지우고 ㄴ을 치면 「만」이 됩니다. 끄면 「마ㄴ」이 됩니다.", x, y);
+    check(kCandidates, L"↑↓ 키로 변환 후보 표시 (한자·기호·이모지·단위·날짜)", x, y);
     check(kRightAlt, L"오른쪽 Alt로도 한/영 전환", x, y);
     note(L"한/영 키로 한글과 영문을 바꿉니다. 한/영 키가 없는 키보드에서는 오른쪽 Alt를 쓸 수 있습니다.", x, y);
 
     heading(L"후보 창", x, y);
-    combo(kCandidatePreset, L"모양", x, y);
+    combo(kCandidatePreset, L"테마", x, y);
     for (const auto &preset : cand::presets())
         ComboBox_AddString(GetDlgItem(g_window, kCandidatePreset), preset.name);
     // The chosen preset's description, as tall as the longest one.
@@ -658,41 +628,49 @@ void build() {
     int previewH = previewHeight();
     add(L"STATIC", L"", SS_OWNERDRAW, kCandidatePreview, x, y, kContentW, previewH);
     y += previewH + 8;
-    note(L"macOS 판과 같은 모양입니다. Windows에서는 「유리」가 뒤 화면을 흐리게 비추지 않고 밝은 반투명 바탕으로 "
-         L"보이며, 글꼴은 맑은 고딕(한지는 바탕)을 씁니다.",
+    note(L"macOS판과 같은 테마입니다. Windows에서 「유리」는 배경 흐림 효과 없이 밝은 반투명 배경으로 표시되며, 글꼴은 맑은 "
+         L"고딕(한지는 바탕)입니다.",
          x, y);
 
     heading(L"한자 변환", x, y);
-    combo(kPresentation, L"변환 표기", x, y);
-    combo(kForms, L"한자 자형", x, y);
-    note(L"고른 자형만 후보에 나옵니다. 교육용 자형 𮕩(衰)는 맞는 글꼴이 드물어 KS 자형 衰도 함께 나옵니다.", x, y);
-    check(kGloss, L"훈음으로 한자 찾기 (살찔비 → 肥)", x, y);
+    combo(kPresentation, L"한자 표기 형식", x, y);
+    comboBelow(kForms, L"한자 자형", x, y);
+    note(L"선택한 자형만 후보에 나옵니다. 교육용 자형 𮕩(衰)는 맞는 글꼴이 드물어 KS 자형 衰도 함께 나옵니다.", x, y);
+    check(kGloss, L"훈음으로 한자 검색 (살찔비 → 肥)", x, y);
     note(L"뜻과 소리를 붙여 입력하고 Space를 누르면 그 한자가 후보 맨 앞에 나옵니다. 배울학학교교처럼 이어 쓰면 "
          L"學校. 켜 두면 이런 입력은 띄어 쓰지 않습니다.",
          x, y);
     heading(L"기호 변환", x, y);
     note(L"/ → ·, [ ] → 다른 괄호, 알파 → α처럼 변환 후보에서 선택합니다. ‘괄호’로 괄호 쌍도 찾을 수 있습니다.", x, y);
-    check(kConsonants, L"자음으로도 특수문자 목록 열기 (ㅁ·ㄷ·ㅎ 등)", x, y);
+    check(kConsonants, L"자음 입력으로 특수문자 목록 열기 (ㅁ·ㄷ·ㅎ 등)", x, y);
+    heading(L"로마자 표기", x, y);
+    note(L"후보에는 세 표기법이 모두 나옵니다. 여기서는 표기법마다 적용할 세부 규정을 선택합니다.", x, y);
+    comboBelow(kRevised, L"국어의 로마자 표기법", x, y);
+    comboBelow(kMcCune, L"매큔–라이샤워 표기법", x, y);
+    comboBelow(kYale, L"예일 표기법", x, y);
+    note(L"철자 기준은 한글 복원을 전제로 한 표기입니다(제3장 제8항). 예일 표기법에서 양순음(ㅁ·ㅂ·ㅃ·ㅍ) "
+         L"뒤의 ㅜ를 u로 표기하면 ‘부’와 ‘브’가 모두 pu가 됩니다.",
+         x, y);
 
-    heading(L"사용자 단어 (" + e + L" 엔진)", x, y);
+    heading(L"사용자 사전 (" + e + L" 엔진)", x, y);
     HWND edit = add(WC_EDITW, L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, kWordEdit, x, y, kContentW - 76, 26);
     SendMessageW(edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"예: 찰떡엔진"));
     button(kWordAdd, L"추가", x + kContentW - 68, y, 68);
     y += 32;
     add(WC_LISTBOXW, L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_TABSTOP, kWordList, x, y,
         kContentW - 76, 104);
-    button(kWordRemove, L"지우기", x + kContentW - 68, y, 68);
+    button(kWordRemove, L"삭제", x + kContentW - 68, y, 68);
     y += 112;
-    note(L"등록한 단어 안에는 띄어쓰기를 넣지 않습니다. 단어 뒤에 붙는 조사는 그대로 붙여 씁니다.", x, y);
+    note(L"등록한 단어는 항상 한 단어로 붙여 쓰고, 뒤에 오는 조사도 붙여 씁니다.", x, y);
     closeCard(x, y);
     int leftBottom = y;
 
     x = kColumnX[1], y = kHeaderH;
     heading(L"띄어쓰기 규칙 (" + e + L" 엔진)", x, y);
     combo(kAux, L"보조 용언 (먹어 보다)", x, y);
-    combo(kCompound, L"복합명사 (국어 사전)", x, y);
-    combo(kNumberUnits, L"숫자 + 단위 (10 개)", x, y);
-    note(L"Shift+Space는 일반 두벌식처럼 친 그대로 확정하고 띄웁니다. 자동 띄어쓰기를 잠시 쓰지 않을 때.", x, y);
+    combo(kCompound, L"합성 명사 (국어 사전)", x, y);
+    combo(kNumberUnits, L"숫자와 단위 명사 (10 개)", x, y);
+    note(L"Shift+Space를 누르면 자동 띄어쓰기를 적용하지 않고 입력한 그대로 확정한 뒤 공백을 넣습니다.", x, y);
     HWND sample = add(WC_EDITW, kSample, WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, kPreviewEdit, x, y, kContentW, 26);
     SendMessageW(sample, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(kSample));
     SendMessageW(sample, EM_SETLIMITTEXT, 500, 0);
@@ -701,57 +679,58 @@ void build() {
     y += 28;
     note(L"규칙을 바꾸면 위 문장이 어떻게 띄어지는지 바로 보입니다. 다른 문장을 넣어 볼 수도 있습니다.", x, y);
 
-    heading(L"경계 기억", x, y);
-    check(kRemember, L"직접 고친 경계 기억하기", x, y);
-    note(L"변환 중에 경계를 직접 고쳐 확정하면 한 번에 기억해 다음부터 같은 표현을 그렇게 띄어 씁니다. 합친 어절에서는 "
-         L"조사를 뗀 단어를 사용자 단어에 더합니다. 암호·메일·주소·숫자를 넣는 칸, 주소·메일·경로가 섞인 글, 한글이 "
-         L"없는 말은 기억하지 않습니다. 잘못 기억했으면 입력 표시기(가/A)를 오른쪽 클릭한 메뉴의 ‘방금 기억한 "
-         L"띄어쓰기 잊기’나 아래 목록에서 지웁니다.",
+    heading(L"띄어쓰기 기억", x, y);
+    check(kRemember, L"수정한 띄어쓰기 기억", x, y);
+    note(L"변환 중에 어절 경계를 수정하고 확정하면 그 띄어쓰기를 저장해 같은 표현에 다시 적용합니다. 두 어절을 합치면 조사를 "
+         L"뺀 단어를 사용자 사전에 등록합니다. 암호·메일·주소·숫자 입력란, 주소·메일·경로가 포함된 글, 한글이 없는 글은 "
+         L"저장하지 않습니다. 입력 표시기(가/A)를 오른쪽 클릭한 메뉴의 ‘마지막으로 기억한 띄어쓰기 삭제’나 아래 목록에서 "
+         L"삭제할 수 있습니다.",
          x, y);
     add(WC_LISTBOXW, L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_TABSTOP, kLearnedList, x, y,
         kContentW - 76, 104);
-    button(kLearnedRemove, L"지우기", x + kContentW - 68, y, 68);
+    button(kLearnedRemove, L"삭제", x + kContentW - 68, y, 68);
     y += 112;
     add(L"STATIC", L"", SS_CENTERIMAGE, kLearnedCount, x, y, 200, 26);
-    button(kForget, L"모두 지우기", x + kContentW - 104, y, 104);
+    button(kForget, L"모두 삭제", x + kContentW - 104, y, 104);
     y += 34;
 
-    heading(L"단어장", x, y);
-    button(kExport, L"단어장 내보내기…", x, y, 140);
-    button(kImport, L"가져오기…", x + 148, y, 100);
+    heading(L"사용자 사전", x, y);
+    button(kExport, L"사용자 사전 내보내기…", x, y, 164);
+    button(kImport, L"가져오기…", x + 172, y, 100);
     y += 34;
     note(L"등록한 단어와 기억한 띄어쓰기를 파일로 옮깁니다. 가져오기는 지금 있는 것을 지우지 않고 더하기만 합니다.", x, y,
          kWordbookMessage);
 
-    heading(L"기기 사이에 단어장 맞추기", x, y);
+    heading(L"사용자 사전 동기화", x, y);
     add(L"STATIC", L"", SS_NOPREFIX | SS_PATHELLIPSIS, kSyncFolderText, x, y, kContentW, 22);
     y += 24;
     add(L"STATIC", L"", SS_NOPREFIX, kSyncStatus, x, y, kContentW, 20, g_small);
     y += 26;
-    button(kSyncChoose, L"폴더 고르기…", x, y, 112);
-    button(kSyncNow, L"지금 맞추기", x + 120, y, 104);
-    button(kSyncStop, L"그만", x + 232, y, 64);
+    button(kSyncChoose, L"폴더 선택…", x, y, 112);
+    button(kSyncNow, L"지금 동기화", x + 120, y, 104);
+    button(kSyncStop, L"동기화 중지", x + 232, y, 104);
     y += 34;
-    note(L"고른 폴더 안의 ‘Maimusi’ 폴더에 이 PC의 단어장 파일을 두고, 다른 기기의 파일을 읽어 합칩니다. OneDrive·"
-         L"Google Drive·Dropbox·iCloud Drive처럼 폴더를 맞춰 주는 곳이나 외장 디스크 어디든 됩니다. 세반시옷 서버는 "
-         L"거치지 않습니다. 단어장에는 등록한 단어와 기억한 띄어쓰기가 들어 있으니 믿을 수 있는 곳을 고르세요.",
+    note(L"선택한 폴더 안의 ‘Maimusi’ 폴더에 이 PC의 사용자 사전 파일을 저장하고, 다른 기기의 파일을 읽어 병합합니다. "
+         L"OneDrive·Google Drive·Dropbox·iCloud Drive 같은 클라우드 저장소의 폴더나 외장 디스크를 선택할 수 있습니다. "
+         L"세반시옷 서버는 거치지 않습니다. 사용자 사전에는 등록한 단어와 기억한 띄어쓰기가 들어 있으므로 신뢰할 수 있는 "
+         L"위치를 선택하세요.",
          x, y);
 
     heading(L"개인정보", x, y);
     note(L"입력한 글은 기록하지 않습니다. 모든 처리는 이 PC 안에서 합니다.", x, y);
     // Each item: its name, and below it what it is now (in the secondary color).
-    add(L"STATIC", L"이 PC에 남는 것", SS_NOPREFIX | SS_CENTERIMAGE, -1, x, y, kContentW - 128, 26);
+    add(L"STATIC", L"이 PC에 저장하는 정보", SS_NOPREFIX | SS_CENTERIMAGE, -1, x, y, kContentW - 128, 26);
     button(kPrivacyOpen, L"설정 파일 보기", x + kContentW - 120, y, 120);
     y += 28;
     add(L"STATIC", L"", SS_NOPREFIX | SS_ENDELLIPSIS, kPrivacyStored, x, y, kContentW, 20, g_small);
     y += 26;
-    add(L"STATIC", L"기기 밖으로 나가는 것", SS_NOPREFIX, -1, x, y, kContentW, 22);
+    add(L"STATIC", L"네트워크 사용", SS_NOPREFIX, -1, x, y, kContentW, 22);
     y += 24;
     add(L"STATIC", L"", SS_NOPREFIX | SS_ENDELLIPSIS, kPrivacyOut, x, y, kContentW, 20, g_small);
     y += 28;
-    note(L"설정 파일(%APPDATA%\\Maimusi)은 파일 기록·OneDrive 폴더 백업·Windows 백업이 기본으로 백업하는 폴더에 "
-         L"들지 않습니다. 디스크 전체를 백업하면 함께 백업됩니다. 단어장을 맞추는 폴더는 그 폴더를 맞추거나 "
-         L"백업하는 곳(예: OneDrive)에 함께 올라갑니다.",
+    note(L"설정 파일(%APPDATA%\\Maimusi)은 파일 기록·OneDrive 폴더 백업·Windows 백업의 기본 백업 대상이 아닙니다. "
+         L"디스크 전체를 백업하면 함께 백업됩니다. 동기화 폴더의 사용자 사전 파일은 그 폴더를 동기화하는 서비스"
+         L"(예: OneDrive)에도 저장됩니다.",
          x, y);
 
     heading(L"정보", x, y);
@@ -805,7 +784,6 @@ void rebuild() {
     g_open[0] = g_open[1] = -1;
     g_nextNote = kNoteBase;
     g_scroll = 0;
-    g_previewShown = false;
     build();
     reload();
     InvalidateRect(g_window, nullptr, TRUE);
@@ -961,10 +939,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
         }
         switch (id) {
-        case kEngineKiwi:
-        case kEngineLight:
-            if (code == BN_CLICKED) change([&](Settings &s) { s.set("engine", id == kEngineKiwi ? "kiwi" : "light"); });
-            return 0;
         case kIdle:
             if (code == CBN_SELCHANGE) {
                 int sel = ComboBox_GetCurSel(reinterpret_cast<HWND>(lParam));
@@ -1079,15 +1053,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
         }
         return 0;
-    case kPreviewDone: {
-        auto *result = reinterpret_cast<std::wstring *>(lParam);
-        if (static_cast<int>(wParam) == g_previewRequest) {
-            g_previewShown = result != nullptr;
-            SetDlgItemTextW(hwnd, kPreviewResult, result ? result->c_str() : L"찰떡 엔진이 준비되면 결과가 보입니다");
-        }
-        delete result;
-        return 0;
-    }
     case kSyncDone:
         g_syncing = false;
         reload();
@@ -1181,7 +1146,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR cmdLine, int show) {
     g_dir = std::wstring(path, n);
     g_dir = g_dir.substr(0, g_dir.find_last_of(L'\\') + 1);
     g_kiwi = fileExists(g_dir + L"engine\\MaimusiEngine.exe");
-    g_light = fileExists(g_dir + L"spacing.hspm");
+    g_spacer = hc_spacer_load(narrow(g_dir + L"spacing.hctg").c_str());
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     INITCOMMONCONTROLSEX icc{sizeof icc, ICC_STANDARD_CLASSES | ICC_LINK_CLASS};

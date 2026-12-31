@@ -6,8 +6,9 @@
 //! and Java use for text ranges.
 
 use crate::layout::Layout;
+use crate::romanize::{romanize, System};
 use crate::session::{Backend, Key, Output, Session, SpaceInConversion};
-use crate::spacing::{LightSpacer, NgramModel};
+use crate::spacing::{Engine, Rules, Tagger};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::ptr;
 
@@ -47,7 +48,7 @@ pub struct HcSession {
 }
 
 pub struct HcSpacer {
-    spacer: LightSpacer,
+    engine: Engine,
 }
 
 pub const HC_KEY_CHAR: u32 = 0;
@@ -171,7 +172,10 @@ pub unsafe extern "C" fn hc_session_free(s: *mut HcSession) {
 
 /// Set an option. Returns false for unknown keys or values.
 /// Keys: layout, convert_on_space, space_in_conversion (commit|cycle),
-/// enter_passes_through, space_implicit_commits (values "1"/"0").
+/// enter_passes_through, space_implicit_commits, rejoin_after_backspace
+/// (values "1"/"0"), and the variant of each romanization: roman_revised
+/// (pronunciation|hyphen|spelling), roman_mccune (1939|1984|1984plain|north),
+/// roman_yale (wu|u).
 ///
 /// # Safety
 /// Pointers must be valid NUL-terminated strings.
@@ -194,6 +198,7 @@ pub unsafe extern "C" fn hc_session_set_option(s: *mut HcSession, key: *const c_
         ("convert_on_space", Some(f)) => o.convert_on_space = f,
         ("enter_passes_through", Some(f)) => o.enter_passes_through = f,
         ("space_implicit_commits", Some(f)) => o.space_implicit_commits = f,
+        ("rejoin_after_backspace", Some(f)) => o.rejoin_after_backspace = f,
         ("space_in_conversion", _) => {
             o.space_in_conversion = match value {
                 "commit" => SpaceInConversion::Commit,
@@ -201,7 +206,10 @@ pub unsafe extern "C" fn hc_session_set_option(s: *mut HcSession, key: *const c_
                 _ => return false,
             }
         }
-        _ => return false,
+        _ => match System::from_option(key, value) {
+            Some((i, system)) => o.romanizations[i] = system,
+            None => return false,
+        },
     }
     true
 }
@@ -334,28 +342,27 @@ pub unsafe extern "C" fn hc_session_take_learning(s: *mut HcSession) -> *const c
     }
 }
 
-/// Romanize `text` (0 = Revised 2000, 1 = McCune–Reischauer, 2 = Yale).
+/// Romanize `text` (0 = Revised, 1 = McCune–Reischauer of 1939, 2 = Yale).
 /// Free the result with `hc_string_free`.
 ///
 /// # Safety
 /// `text` must be a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn hc_romanize(text: *const c_char, system: u32) -> *mut c_char {
-    use crate::romanize::{romanize, System};
     let Some(text) = borrowed_str(text) else { return ptr::null_mut() };
-    let Some(&sys) = System::ALL.get(system as usize) else { return ptr::null_mut() };
+    let Some(&sys) = System::DEFAULTS.get(system as usize) else { return ptr::null_mut() };
     c_string(&romanize(text, sys)).into_raw()
 }
 
-/// Load the light spacing model. Returns NULL on failure.
+/// Load the spacing model. Returns NULL on failure.
 ///
 /// # Safety
 /// `path` must be a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn hc_spacer_load(path: *const c_char) -> *mut HcSpacer {
     let Some(path) = borrowed_str(path) else { return ptr::null_mut() };
-    match NgramModel::load(std::path::Path::new(path)) {
-        Ok(m) => Box::into_raw(Box::new(HcSpacer { spacer: LightSpacer::new(m) })),
+    match Tagger::load(std::path::Path::new(path)) {
+        Ok(tagger) => Box::into_raw(Box::new(HcSpacer { engine: Engine::new(tagger) })),
         Err(_) => ptr::null_mut(),
     }
 }
@@ -369,14 +376,40 @@ pub unsafe extern "C" fn hc_spacer_free(sp: *mut HcSpacer) {
     }
 }
 
-/// Space `text` with the light model. Free the result with `hc_string_free`.
+/// Take the user's settings, words and remembered boundaries, as the lines
+/// described in `spacing::rules`. Lines that make no sense are skipped.
+///
+/// # Safety
+/// `sp` must be live and not in use by another thread; `rules` a valid
+/// NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn hc_spacer_configure(sp: *mut HcSpacer, rules: *const c_char) {
+    if let (Some(sp), Some(rules)) = (sp.as_mut(), borrowed_str(rules)) {
+        sp.engine.configure(Rules::parse(rules));
+    }
+}
+
+/// Space `text`. Free the result with `hc_string_free`.
 ///
 /// # Safety
 /// `sp` must be live; `text` a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn hc_spacer_space(sp: *const HcSpacer, text: *const c_char) -> *mut c_char {
     let (Some(sp), Some(text)) = (sp.as_ref(), borrowed_str(text)) else { return ptr::null_mut() };
-    c_string(&sp.spacer.space(text)).into_raw()
+    c_string(&sp.engine.space(text)).into_raw()
+}
+
+/// Space `text` under other rules without adopting them, for the example in
+/// a settings window. Free the result with `hc_string_free`.
+///
+/// # Safety
+/// `sp` must be live; `rules` and `text` valid NUL-terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn hc_spacer_preview(sp: *const HcSpacer, rules: *const c_char, text: *const c_char) -> *mut c_char {
+    let (Some(sp), Some(rules), Some(text)) = (sp.as_ref(), borrowed_str(rules), borrowed_str(text)) else {
+        return ptr::null_mut();
+    };
+    c_string(&sp.engine.preview(text, &Rules::parse(rules))).into_raw()
 }
 
 /// # Safety

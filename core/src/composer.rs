@@ -5,8 +5,8 @@
 //! jamo at a time inside that syllable, like the system Korean input methods.
 
 use crate::jamo::{
-    cho_index, combine_jong, combine_vowel, compose, jong_index, jung_index, split_jong, CHO, JONG,
-    JUNG,
+    cho_index, combine_jong, combine_vowel, compose, decompose, jong_index, jung_index, split_jong,
+    split_vowel, CHO, JONG, JUNG,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,6 +71,32 @@ impl Composer {
             return false;
         }
         self.current = self.history.pop().unwrap_or_default();
+        true
+    }
+
+    /// Take a finished syllable (or lone jamo) back under construction, as if
+    /// its jamo had just been typed. Returns false, changing nothing, when
+    /// something is composing or `c` is not something this automaton builds.
+    pub fn reopen(&mut self, c: char) -> bool {
+        if !self.is_empty() {
+            return false;
+        }
+        let (l, v, t) = match decompose(c) {
+            Some((l, v, t)) => (Some(CHO[l as usize]), Some(JUNG[v as usize]), (t != 0).then(|| JONG[t as usize])),
+            None if jung_index(c).is_some() => (None, Some(c), None),
+            None if cho_index(c).is_some() => (Some(c), None, None),
+            None => return false,
+        };
+        let pair = |jamo: Option<char>, split: fn(char) -> Option<(char, char)>| match jamo.and_then(split) {
+            Some((a, b)) => [Some(a), Some(b)],
+            None => [jamo, None],
+        };
+        let [v1, v2] = pair(v, split_vowel);
+        let [t1, t2] = pair(t, split_jong);
+        for jamo in [l, v1, v2, t1, t2].into_iter().flatten() {
+            self.feed(jamo);
+        }
+        debug_assert_eq!(self.preedit(), Some(c));
         true
     }
 
@@ -271,6 +297,27 @@ mod tests {
         assert_eq!(c.preedit(), Some('ㄱ'));
         c.backspace();
         assert_eq!(c.preedit(), None);
+    }
+
+    #[test]
+    fn reopen_every_syllable() {
+        for c in ('가'..='힣').chain('ㅏ'..='ㅣ').chain(CHO) {
+            let mut c1 = Composer::new();
+            assert!(c1.reopen(c), "{c}");
+            assert_eq!(c1.preedit(), Some(c));
+            // Afterwards it behaves as typed: Backspace removes the last jamo.
+            assert!(c1.backspace());
+            assert_ne!(c1.preedit(), Some(c));
+        }
+        for c in ['ㄳ', 'a', '.', '學', ' '] {
+            let mut c1 = Composer::new();
+            assert!(!c1.reopen(c), "{c}");
+            assert!(c1.is_empty());
+        }
+        let mut busy = Composer::new();
+        busy.feed('ㄱ');
+        assert!(!busy.reopen('가'));
+        assert_eq!(busy.preedit(), Some('ㄱ'));
     }
 
     #[test]

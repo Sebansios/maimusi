@@ -76,7 +76,7 @@ std::string securityText(HANDLE h) {
 
 // The preferences a sandboxed input method uses, in one word.
 std::string describe(const Settings &s) {
-    return s.engine() + "|" + (s.getBool("convertOnSpace") ? "1" : "0") + "|" + s.getString("spaceInConversion") +
+    return std::string(s.getBool("convertOnSpace") ? "1" : "0") + "|" + s.getString("spaceInConversion") +
            "|" + s.getString("hanjaForms") + "|" + (s.getBool("rightAltToggles") ? "1" : "0");
 }
 

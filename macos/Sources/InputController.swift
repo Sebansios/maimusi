@@ -10,6 +10,7 @@ final class InputController: IMKInputController {
     private let session: OpaquePointer = hc_session_new()
     private let markedState = MarkedTextState()
     private var observer: NSObjectProtocol?
+    private var converting = false
 
     // IMKTextInput highlight styles (HIToolbox kTSMHilite*).
     private let rawTextStyle = 2
@@ -48,6 +49,7 @@ final class InputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         commitAll(sender)
+        ConversionKeys.shared.release(self)
         CandidatePanel.shared.hide()
         super.deactivateServer(sender)
     }
@@ -86,13 +88,25 @@ final class InputController: IMKInputController {
         }
         let wasActive = markedState.isActive
         let (key, ch) = KeyMapping.coreKey(for: event)
+        let consumed = press(key, ch, in: client)
+        if !wasActive, markedState.isActive { EngineHub.shared.warmUp() }
+        return consumed
+    }
+
+    private func press(_ key: UInt32, _ ch: UInt32, in client: IMKTextInput) -> Bool {
         var out = hc_output()
         EngineHub.shared.withBackend { hc_session_key(session, key, ch, $0, &out) }
         let consumed = out.consumed
         apply(out, to: client)
-        if !wasActive, markedState.isActive { EngineHub.shared.warmUp() }
         takeLearning()
         return consumed
+    }
+
+    /// 앱을 거치지 않고 온 변환 키(`ConversionKeys`). 코어는 변환 중에 이 키들을 모두 쓰므로 앱에 돌려줄 것이 없다.
+    func conversionKey(_ key: UInt32) -> Bool {
+        guard converting, let client = self.client() as IMKTextInput? else { return false }
+        _ = press(key, 0, in: client)
+        return true
     }
 
     private func apply(_ out: hc_output, to client: IMKTextInput, replacementRange: NSRange? = nil) {
@@ -129,10 +143,13 @@ final class InputController: IMKInputController {
     }
 
     private func updateCandidates(_ out: hc_output, preedit: String, client: IMKTextInput) {
-        guard out.highlight_start >= 0 else {
+        converting = out.highlight_start >= 0
+        guard converting else {
+            ConversionKeys.shared.release(self)
             CandidatePanel.shared.hide()
             return
         }
+        ConversionKeys.shared.hold(for: self)
         let items = (0..<out.candidate_count).compactMap { i in
             hc_session_candidate(session, i).map { String(cString: $0) }
         }
@@ -184,14 +201,6 @@ final class InputController: IMKInputController {
         status.isEnabled = false
         menu.addItem(status)
         menu.addItem(.separator())
-        for engine in SpacingEngine.allCases where Settings.lightModelBundled {
-            let title = engine == .kiwi ? "\(AppInfo.engineName) 엔진 (고정확도)" : "경량 엔진 (내장)"
-            let item = NSMenuItem(title: title, action: #selector(selectEngine(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = engine.rawValue
-            item.state = Settings.shared.engine == engine ? .on : .off
-            menu.addItem(item)
-        }
         let toggle = NSMenuItem(title: "스페이스로 자동 띄어쓰기", action: #selector(toggleSpacing(_:)), keyEquivalent: "")
         toggle.target = self
         toggle.state = Settings.shared.bool("convertOnSpace") ? .on : .off
@@ -199,7 +208,7 @@ final class InputController: IMKInputController {
         let last = Settings.shared.lastLearned
         if !last.cases.isEmpty || !last.words.isEmpty {
             let shown = (Settings.shared.learnedBoundaries.first { $0["compact"] == last.cases.first }?["spaced"]) ?? last.words.first ?? ""
-            let forget = NSMenuItem(title: "방금 기억한 띄어쓰기 잊기 (\(shown))", action: #selector(forgetLastLearned(_:)), keyEquivalent: "")
+            let forget = NSMenuItem(title: "마지막으로 기억한 띄어쓰기 삭제 (\(shown))", action: #selector(forgetLastLearned(_:)), keyEquivalent: "")
             forget.target = self
             menu.addItem(forget)
         }
@@ -221,11 +230,6 @@ final class InputController: IMKInputController {
     private func menuItem(_ sender: Any?) -> NSMenuItem? {
         if let item = sender as? NSMenuItem { return item }
         return (sender as? [String: Any])?[kIMKCommandMenuItemName] as? NSMenuItem
-    }
-
-    @objc private func selectEngine(_ sender: Any?) {
-        guard let raw = menuItem(sender)?.representedObject as? String, let engine = SpacingEngine(rawValue: raw) else { return }
-        Settings.shared.engine = engine
     }
 
     @objc private func toggleSpacing(_ sender: Any?) {

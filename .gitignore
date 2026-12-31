@@ -6,6 +6,7 @@
 .venv/
 .pytest_cache/
 .DS_Store
+*.hctg
 *.hspm
 # Local notes that may contain paths or identities
 /local/

@@ -1,13 +1,5 @@
 import Foundation
 
-/// Which engine spaces text. Kiwi runs in a helper process; the light
-/// engine is built into the input method when its model is bundled.
-enum SpacingEngine: String, CaseIterable, Identifiable {
-    case kiwi
-    case light
-    var id: String { rawValue }
-}
-
 /// User preferences, stored in the input method's own defaults domain.
 /// Typed text is not stored, except words the user registers and the few words
 /// around a boundary the user corrected by hand (only while 「경계 기억」 is on).
@@ -17,24 +9,26 @@ final class Settings {
 
     private let defaults = UserDefaults.standard
 
-    /// Release builds may ship without the light model (its training data is
-    /// not cleared for redistribution); Kiwi is then the only engine.
-    static let lightModelBundled = Bundle.main.url(forResource: "spacing", withExtension: "hspm") != nil
-
     /// Defaults domain used by builds before 0.5.0, copied over once.
     private static let legacyDomain = "org.hangulspacing.inputmethod.HangulSpacing"
 
     private init() {
         migrateLegacyDefaults()
+        // 0.5.4까지 있던 「경량 엔진」은 변환 후보 프로그램을 띄우지 않는 선택이었다. 그 뜻만 이어받는다.
+        if defaults.string(forKey: "engine") == "light" { defaults.set(false, forKey: "candidatesEnabled") }
+        defaults.removeObject(forKey: "engine")
         defaults.register(defaults: [
-            "engine": SpacingEngine.kiwi.rawValue,
             "convertOnSpace": true,
             "spaceInConversion": "cycle",
             "enterPassesThrough": false,
             "spaceImplicitCommits": true,
+            "rejoinAfterBackspace": true,
             "candidatesEnabled": true,
             "hanjaForms": "education",
             "hanjaPresentation": "hanja",
+            "romanRevised": "pronunciation",
+            "romanMcCune": "1939",
+            "romanYale": "wu",
             "symbolConsonants": false,
             "hanjaGlossSearch": false,
             "idleUnloadMinutes": 20,
@@ -66,18 +60,6 @@ final class Settings {
 
     private func changed() {
         NotificationCenter.default.post(name: Settings.didChange, object: nil)
-    }
-
-    /// Engine forced by the self-test; never persisted.
-    var engineOverride: SpacingEngine?
-
-    var engine: SpacingEngine {
-        get {
-            if let engineOverride { return engineOverride }
-            guard Settings.lightModelBundled else { return .kiwi }
-            return SpacingEngine(rawValue: defaults.string(forKey: "engine") ?? "") ?? .kiwi
-        }
-        set { defaults.set(newValue.rawValue, forKey: "engine"); changed() }
     }
 
     func bool(_ key: String) -> Bool { defaults.bool(forKey: key) }
@@ -148,7 +130,7 @@ final class Settings {
         return keys
     }
 
-    /// 손으로 고친 경계를 확정했을 때 엔진이 뽑아 준 것을 기억한다. 「방금 기억한 것 잊기」를 위해 따로 적어 둔다.
+    /// 손으로 고친 경계를 확정했을 때 엔진이 뽑아 준 것을 기억한다. 「마지막으로 기억한 띄어쓰기 삭제」를 위해 따로 적어 둔다.
     func learned(cases: [[String: String]], words: [String]) {
         guard bool("rememberBoundaries") else { return }
         let compacts = remember(cases)
@@ -226,6 +208,10 @@ final class Settings {
             ("space_in_conversion", string("spaceInConversion") == "commit" ? "commit" : "cycle"),
             ("enter_passes_through", bool("enterPassesThrough") ? "1" : "0"),
             ("space_implicit_commits", bool("spaceImplicitCommits") ? "1" : "0"),
+            ("rejoin_after_backspace", bool("rejoinAfterBackspace") ? "1" : "0"),
+            ("roman_revised", string("romanRevised")),
+            ("roman_mccune", string("romanMcCune")),
+            ("roman_yale", string("romanYale")),
         ]
     }
 
@@ -237,7 +223,7 @@ final class Settings {
          "hanja_gloss": bool("hanjaGlossSearch")]
     }
 
-    /// Spacing rules for the Kiwi engine (`SpacingPreferences` fields).
+    /// Spacing settings (`SpacingPreferences` fields, core/src/spacing/rules.rs).
     var spacingRules: [String: Any] {
         [
             "auxiliaries": string("rule.auxiliaries"),
@@ -247,5 +233,20 @@ final class Settings {
             "words": userWords,
             "learned": learnedBoundaries,
         ]
+    }
+
+    /// 같은 설정을 코어가 읽는 줄(`이름<TAB>값`)로 적는다.
+    static func rulesText(_ rules: [String: Any]) -> String {
+        var lines: [String] = []
+        for (key, value) in rules {
+            switch value {
+            case let value as String: lines.append("\(key)\t\(value)")
+            case let words as [String]: lines += words.map { "word\t\($0)" }
+            case let cases as [[String: String]]:
+                lines += cases.map { "learned\t\($0["compact"] ?? "")\t\($0["spaced"] ?? "")" }
+            default: break
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 }

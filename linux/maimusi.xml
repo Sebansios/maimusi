@@ -3,7 +3,7 @@
   <name>org.freedesktop.IBus.Maimusi</name>
   <description>매무시 Korean input method</description>
   <exec>/usr/lib/maimusi/ibus-engine-maimusi --ibus</exec>
-  <version>0.5.4</version>
+  <version>0.6.0</version>
   <license>All rights reserved</license>
   <author>Maimusi</author>
   <homepage>https://mms.sebansios.com/</homepage>

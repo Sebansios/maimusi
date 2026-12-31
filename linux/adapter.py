@@ -38,7 +38,7 @@ LIB.hc_spacer_load.argtypes = [C.c_char_p]
 LIB.hc_spacer_load.restype = C.c_void_p
 LIB.hc_spacer_space.argtypes = [C.c_void_p, C.c_char_p]
 LIB.hc_spacer_space.restype = C.c_void_p
-LIB.hc_spacer_free.argtypes = [C.c_void_p]
+LIB.hc_spacer_configure.argtypes = [C.c_void_p, C.c_char_p]
 LIB.hc_string_free.argtypes = [C.c_void_p]
 LIB.hc_session_key.argtypes = [C.c_void_p, C.c_uint32, C.c_uint32, C.POINTER(Backend), C.POINTER(Output)]
 LIB.hc_session_commit.argtypes = [C.c_void_p, C.POINTER(Backend), C.POINTER(Output)]
@@ -142,7 +142,7 @@ class Helper:
             self.seq += 1
             req = {'id': self.seq, 'op': op, **fields}
             if text is not None:
-                req['text' if op == 'space' else 'word'] = text
+                req['word' if op == 'candidates' else 'text'] = text
             data = (json.dumps(req, ensure_ascii=False) + '\n').encode()
             with selectors.DefaultSelector() as sel:
                 sel.register(self.proc.stdin, selectors.EVENT_WRITE)
@@ -171,20 +171,42 @@ class Helper:
             self.stop()
             return None
 
-def light_model_path():
-    data_dir = os.environ.get('XDG_DATA_HOME') or str(Path.home() / '.local/share')
-    return Path(data_dir) / 'maimusi' / 'spacing.hspm'
+class Spacer:
+    """찰떡 엔진. 코어 안에서 돌고, 모든 입력 자리가 하나를 함께 쓴다.
+
+    모델 없이 만든 꾸러미에서는 `available`이 거짓이고 helper가 대신 띄어쓴다.
+    """
+    def __init__(self, path):
+        self.ptr = LIB.hc_spacer_load(os.fsencode(path))
+        self.rules = None
+
+    @property
+    def available(self):
+        return bool(self.ptr)
+
+    def configure(self, spacing):
+        from settings_store import rules_text
+        rules = rules_text(spacing)
+        if self.ptr and rules != self.rules:
+            LIB.hc_spacer_configure(self.ptr, rules.encode('utf-8'))
+            self.rules = rules
+
+    def space(self, text):
+        raw = LIB.hc_spacer_space(self.ptr, text.encode('utf-8'))
+        if not raw:
+            return text
+        try:
+            return C.string_at(raw).decode('utf-8')
+        finally:
+            LIB.hc_string_free(raw)
 
 
-def light_model_available():
-    path = light_model_path()
-    if not path.is_file():
-        return False
-    spacer = LIB.hc_spacer_load(os.fsencode(path))
-    if not spacer:
-        return False
-    LIB.hc_spacer_free(spacer)
-    return True
+SPACER = Spacer(os.environ.get('MAIMUSI_SPACING_MODEL', str(ROOT / 'spacing.hctg')))
+
+
+def needs_helper(settings):
+    """변환 후보를 끄면 후보 프로그램을 띄우지 않는다."""
+    return not SPACER.available or settings.get('candidatesEnabled', True)
 
 
 class Session:
@@ -193,8 +215,6 @@ class Session:
         self.helper = helper
         self.buffers = []
         self.settings = {}
-        self.spacer = None
-        self.model_path = None
         self.space_cb = Callback(self.space)
         self.candidates_cb = Callback(self.candidates)
         self.backend = Backend(None, self.space_cb, self.candidates_cb)
@@ -203,28 +223,6 @@ class Session:
         for key, value in options.items():
             if not LIB.hc_session_set_option(self.ptr, key.encode(), (str(value).lower() if isinstance(value, bool) else str(value)).encode()):
                 raise ValueError('unsupported session option')
-
-    def set_settings(self, settings):
-        self.settings = settings
-        model = light_model_path()
-        if self.model_path != str(model):
-            if self.spacer:
-                LIB.hc_spacer_free(self.spacer)
-            self.model_path = str(model)
-            self.spacer = LIB.hc_spacer_load(os.fsencode(model)) if model.is_file() else None
-        elif self.spacer is None and model.is_file():
-            self.spacer = LIB.hc_spacer_load(os.fsencode(model))
-
-    def light_space(self, text):
-        if not self.spacer:
-            return None
-        result = LIB.hc_spacer_space(self.spacer, text.encode('utf-8'))
-        if not result:
-            return None
-        try:
-            return C.string_at(result).decode('utf-8')
-        finally:
-            LIB.hc_string_free(result)
 
     def take_learning(self):
         raw = LIB.hc_session_take_learning(self.ptr)
@@ -239,9 +237,6 @@ class Session:
         return out
 
     def close(self):
-        if self.spacer:
-            LIB.hc_spacer_free(self.spacer)
-            self.spacer = None
         if self.ptr:
             LIB.hc_session_free(self.ptr)
             self.ptr = None
@@ -253,17 +248,19 @@ class Session:
     def space(self, _ctx, raw):
         try:
             text = raw.decode('utf-8')
-            reply = None
-            if self.settings.get('engine') != 'light' or not self.spacer:
-                reply = self.helper.request('space', text)
-            spaced = reply['text'] if reply else self.light_space(text)
-            return self.result(spaced if spaced is not None else text)
+            if SPACER.available:
+                # 훈음 찾기를 켰을 때 훈음(배울학학교교)만 친 글은 붙여 두어야 한자 후보를 찾는다.
+                if self.settings.get('hanjaGlossSearch') and needs_helper(self.settings) and (self.helper.request('gloss', text) or {}).get('whole'):
+                    return self.result(text)
+                return self.result(SPACER.space(text))
+            reply = self.helper.request('space', text)
+            return self.result(reply['text'] if reply else text)
         except Exception:
             return None
 
     def candidates(self, _ctx, raw):
         try:
-            if not self.settings.get('candidatesEnabled', True) or (self.settings.get('engine') == 'light' and self.spacer):
+            if not self.settings.get('candidatesEnabled', True):
                 return None
             reply = self.helper.request('candidates', raw.decode('utf-8'))
             if not reply:
@@ -446,9 +443,11 @@ class Engine(IBus.Engine):
             if not current.get('candidatesEnabled', True):
                 options['space_in_conversion'] = 'commit'
             self.session.configure(options)
-            self.session.set_settings(current)
-            HELPER.set_options(engine_options(current))
-            if current.get('engine') == 'light' and self.session.spacer:
+            self.session.settings = current
+            options = engine_options(current)
+            SPACER.configure(options['spacing'])
+            HELPER.set_options(options)
+            if not needs_helper(current):
                 HELPER.stop()
 
     def collect_learning(self):
@@ -651,7 +650,7 @@ class Engine(IBus.Engine):
         items = IBus.PropList.new()
         self.mode_shown = self.korean and not self.private
         items.append(self.mode_property(self.mode_shown))
-        for key, label in [('settings', '매무시 설정'), ('words', '단어 등록'), ('forget', '방금 기억한 것 잊기')]:
+        for key, label in [('settings', '매무시 설정'), ('words', '단어 등록'), ('forget', '마지막으로 기억한 띄어쓰기 삭제')]:
             items.append(IBus.Property.new(key, IBus.PropType.NORMAL, IBus.Text.new_from_string(label),
                                            '', IBus.Text.new_from_string(label), True, True,
                                            IBus.PropState.UNCHECKED, None))
@@ -685,9 +684,8 @@ class Engine(IBus.Engine):
         if not self.private:
             # Subscribe before the shortcut: the first request is asynchronous.
             self.get_surrounding_text()
-        if not self.private and (not self.settings or self.settings.get('engine') != 'light' or not self.session.spacer):
-            if not HELPER.proc:
-                HELPER.start()
+        if not self.private and needs_helper(self.settings or {}) and not HELPER.proc:
+            HELPER.start()
 
     def do_set_capabilities(self, capabilities):
         self.capabilities = capabilities

@@ -25,9 +25,7 @@ const GUID kLbiInputMode = {0x2c77a81e, 0x41cc, 0x4178, {0xa3, 0xa7, 0x5f, 0x8a,
 constexpr DWORD kSinkCookie = 0x4D41494D;
 
 enum MenuId : UINT {
-    kMenuKiwi = 1,
-    kMenuLight,
-    kMenuAutoSpacing,
+    kMenuAutoSpacing = 1,
     kMenuToggle,
     kMenuSettings,
     kMenuForgetLearned,
@@ -217,17 +215,12 @@ void LangBarButton::showMenu(POINT pt) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     // A sandboxed application cannot save settings: show them, read-only.
     UINT editable = hub.sandboxed() ? MF_GRAYED : 0;
-    if (hub.lightAvailable() && hub.kiwiInstalled()) {
-        bool kiwi = s.engine() == "kiwi";
-        AppendMenuW(menu, MF_STRING | editable | (kiwi ? MF_CHECKED : 0), kMenuKiwi, L"찰떡 엔진 (고정확도)");
-        AppendMenuW(menu, MF_STRING | editable | (!kiwi ? MF_CHECKED : 0), kMenuLight, L"경량 엔진 (내장)");
-    }
     AppendMenuW(menu, MF_STRING | editable | (s.getBool("convertOnSpace") ? MF_CHECKED : 0), kMenuAutoSpacing,
                 L"스페이스로 자동 띄어쓰기");
     // Only when something was just learned (no shortcut: macOS does the same).
     std::string learned = hub.sandboxed() ? std::string() : s.lastLearnedLabel();
     if (!learned.empty()) {
-        std::wstring label = L"방금 기억한 띄어쓰기 잊기 (" + widen(learned) + L")";
+        std::wstring label = L"마지막으로 기억한 띄어쓰기 삭제 (" + widen(learned) + L")";
         AppendMenuW(menu, MF_STRING, kMenuForgetLearned, label.c_str());
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -244,8 +237,6 @@ void LangBarButton::showMenu(POINT pt) {
     if (owner) DestroyWindow(owner);
     if (!owner_) return;
     switch (cmd) {
-    case kMenuKiwi: owner_->selectEngine("kiwi"); break;
-    case kMenuLight: owner_->selectEngine("light"); break;
     case kMenuAutoSpacing: owner_->toggleAutoSpacing(); break;
     case kMenuToggle: owner_->toggleMode(); break;
     case kMenuSettings: owner_->openSettings(); break;

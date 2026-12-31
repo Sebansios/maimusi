@@ -13,7 +13,8 @@ folder. Corresponding sources:
 - https://github.com/bab2min/kiwipiepy/tree/v0.22.2
 - https://pypi.org/project/kiwipiepy-model/0.22.1/#files
 
-The restricted NIKL-trained models and corpus are not included.
+The spacing model `spacing.hctg` and its sources are described in
+THIRD_PARTY_NOTICES.md.
 
 Ed25519 verification uses the distribution-provided python3-cryptography
 package, under its distributor's applicable license terms. Fontconfig is also

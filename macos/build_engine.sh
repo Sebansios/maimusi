@@ -2,8 +2,6 @@
 # Freeze the Kiwi engine service with PyInstaller: build/engine.noindex/dist/HangulEngine.app
 # (an app bundle, so code and data are laid out the way codesign expects).
 # Requires ENGINE_PYTHON (see engine/requirements.lock).
-# REFINER: optional directory holding boundary-refiner.npz to bundle; only a
-# model cleared for redistribution (see docs/LICENSING.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,7 +26,6 @@ PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1 "$PY" -m PyInstaller --noconfirm --cl
     --paths "$ROOT/engine" --distpath "$WORK/dist" --workpath "$WORK/work" --specpath "$WORK" \
     --add-data "$ROOT/engine/hangul_ime/converter_data:hangul_ime/converter_data" \
     --add-data "$ROOT/engine/hangul_ime/spacing_data:hangul_ime/spacing_data" \
-    ${REFINER:+--add-data "$REFINER:hangul_ime/models"} \
     --collect-data kiwipiepy_model --collect-data pint \
     --hidden-import kiwipiepy_model --hidden-import korean_lunar_calendar \
     --exclude-module tkinter --exclude-module pytest --exclude-module PySide6 \

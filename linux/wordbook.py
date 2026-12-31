@@ -266,7 +266,7 @@ def import_file(store, path):
         # An import must not push out the words that were already here.
         for kind, limit in (('words', MAX_WORDS), ('boundaries', MAX_BOUNDARIES)):
             if sum(not item['removed'] for item in state[kind].values()) > limit:
-                raise ValueError('단어장 한도(단어 %d개, 띄어쓰기 %d개)를 넘어 가져오지 않았습니다' % (MAX_WORDS, MAX_BOUNDARIES))
+                raise ValueError('사용자 사전 한도(단어 %d개, 띄어쓰기 %d개)를 넘어 가져오지 않았습니다' % (MAX_WORDS, MAX_BOUNDARIES))
         apply_state(s, state)
     store.update(edit)
     return tuple(counts)
@@ -276,7 +276,7 @@ def sync_now(store):
     s = store.load(); folder = s.get('syncFolder', '')
     if not folder: raise ValueError('Sync folder not selected')
     root = Path(folder)
-    if not root.is_absolute() or not root.is_dir(): raise ValueError('고른 폴더를 찾을 수 없습니다')
+    if not root.is_absolute() or not root.is_dir(): raise ValueError('선택한 폴더를 찾을 수 없습니다')
     root = root.resolve()
     directory = root / 'Maimusi'
     directory.mkdir(exist_ok=True)

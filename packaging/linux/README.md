@@ -17,8 +17,8 @@ package tool. It copies the system-independent engine and installs the wheels
 into the package at build time. Installing the finished package does not invoke
 pip or download dependencies. OS packages provide Python, GI and IBus.
 
-The packages do not include the restricted `.hspm` and `.npz` models; the
-public Kiwi model is included. Package files, including third-party wheel
+The packages include the spacing model given by `MODEL` (see
+`models/README.md`) and the public Kiwi model. Package files, including third-party wheel
 metadata and licences, are under `/usr/lib/maimusi`; product licence notices
 are under `/usr/share/doc/maimusi/licenses`. Removing a package does not
 remove user-created settings. Actual desktop input, distribution compatibility,

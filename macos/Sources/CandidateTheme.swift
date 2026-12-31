@@ -119,7 +119,7 @@ extension CandidateTheme {
                                      fontSize: 15, selection: .bar,
                                      showNumbers: false, showTools: false, padding: 6)),
         Preset(id: "classic", name: "기본(0.5.2)",
-               summary: "0.5.2까지의 모양",
+               summary: "0.5.2까지의 테마",
                theme: CandidateTheme(corner: .rounded, radius: 6, backdrop: .menu,
                                      fontFamily: nil, fontSize: 15, selection: .fill,
                                      showHint: true, padding: 4)),

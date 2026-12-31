@@ -1,31 +1,70 @@
-//! Romanization of Hangul: Revised Romanization (2000), McCune–Reischauer
-//! (South Korean usage) and Yale (Martin's linguistic system).
+//! Romanization of Hangul in three systems, each with its published variants.
 //!
-//! RR and MR transcribe pronunciation, so words first go through a model of
-//! the standard pronunciation rules (표준 발음법): liaison including clusters,
-//! ㅎ deletion and aspiration, palatalization, coda neutralization and cluster
-//! simplification, nasalization, nasalization of ㄹ and lateralization.
-//! Rules that depend on word structure (ㄴ insertion, tensification after
-//! adnominal endings, noun/verb aspiration exceptions) are not modelled.
-//! Yale is morphophonemic and follows the spelling.
+//! - 국어의 로마자 표기법 (Revised Romanization, 문화관광부 고시 제2000-8호):
+//!   by pronunciation; with the hyphen chapter 3 clause 2 allows; or by
+//!   spelling, the reversible form for scholarship of chapter 3 clause 8.
+//! - McCune–Reischauer: the 1939 original; the South Korean standard of
+//!   1984–2000 (문교부 고시), with or without its breves and apostrophes; and
+//!   the North Korean guideline of 1992 (UNGEGN working paper 46).
+//! - Yale (Martin): ㅜ always wu, or u after labials.
+//!
+//! All but the spelling form and Yale transcribe pronunciation, so words first
+//! go through a model of the standard pronunciation rules (표준 발음법):
+//! liaison including clusters, ㅎ deletion and aspiration, palatalization,
+//! coda neutralization and cluster simplification, nasalization, nasalization
+//! of ㄹ and lateralization. Tensification is left out, as the standards ask.
+//! Rules that depend on word structure (ㄴ insertion, 신문로 as 신문노, the
+//! voiceless letters McCune–Reischauer uses for tensed stops) are not modelled.
 
 use crate::jamo::{decompose, CHO, JONG, JUNG};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum System {
+    /// 중앙로 jungangno.
     Revised,
-    McCuneReischauer,
+    /// 중앙로 jung-angno: a hyphen where the letters could be regrouped.
+    RevisedHyphen,
+    /// 중앙로 jung-anglo: letter by letter, silent ㅇ as a hyphen.
+    RevisedSpelling,
+    /// 신촌 sinch'on, 연구 yŏn'gu.
+    McCune1939,
+    /// 신촌 shinch'on, 연구 yŏn-gu.
+    McCune1984,
+    /// 신촌 shinchon, 연구 yon-gu.
+    McCune1984Plain,
+    /// 신촌 sinchon, 연구 yŏn-gu, 독립 tongrip.
+    McCuneNorth,
+    /// ㅜ is always wu, so 부 pwu and 브 pu stay apart.
     Yale,
+    /// Martin's shorthand: ㅜ is u after ㅁ ㅂ ㅃ ㅍ (무슨 musun). 부 and 브 are then both pu.
+    YaleShort,
 }
 
 impl System {
-    pub const ALL: [System; 3] = [System::Revised, System::McCuneReischauer, System::Yale];
+    /// The three systems in the form used unless the user chose another.
+    pub const DEFAULTS: [System; 3] = [System::Revised, System::McCune1939, System::Yale];
+
+    /// The variant a setting names, with its place in `DEFAULTS`.
+    pub fn from_option(key: &str, value: &str) -> Option<(usize, System)> {
+        Some(match (key, value) {
+            ("roman_revised", "pronunciation") => (0, System::Revised),
+            ("roman_revised", "hyphen") => (0, System::RevisedHyphen),
+            ("roman_revised", "spelling") => (0, System::RevisedSpelling),
+            ("roman_mccune", "1939") => (1, System::McCune1939),
+            ("roman_mccune", "1984") => (1, System::McCune1984),
+            ("roman_mccune", "1984plain") => (1, System::McCune1984Plain),
+            ("roman_mccune", "north") => (1, System::McCuneNorth),
+            ("roman_yale", "wu") => (2, System::Yale),
+            ("roman_yale", "u") => (2, System::YaleShort),
+            _ => return None,
+        })
+    }
 
     pub fn label(self) -> &'static str {
         match self {
-            System::Revised => "로마자 2000",
-            System::McCuneReischauer => "매큔라이샤워",
-            System::Yale => "예일",
+            System::Revised | System::RevisedHyphen | System::RevisedSpelling => "로마자 표기법",
+            System::McCune1939 | System::McCune1984 | System::McCune1984Plain | System::McCuneNorth => "매큔–라이샤워",
+            System::Yale | System::YaleShort => "예일",
         }
     }
 }
@@ -102,9 +141,31 @@ fn close_coda(fin: &mut Vec<char>, next: Option<char>) {
     }
 }
 
-/// Standard pronunciation of one run of Hangul syllables.
-fn pronounce(word: &[Syl]) -> Vec<Syl> {
-    let mut s = word.to_vec();
+/// Revised Romanization fuses ㅎ with the stop before it in verbs, adjectives
+/// and adverbs (잡혀 japyeo, 급히 geupi) but writes it out inside nouns (묵호
+/// mukho, 북한 bukhan). Without a dictionary the syllable decides: 히·혀 are
+/// suffixes, 하다 has few forms, and the nouns that look like them are listed.
+fn fuses_h(word: &[char], i: usize) -> bool {
+    const NOUNS: [&str; 24] = [
+        "축하", "낙하", "박하", "각하", "입하", "직하", "목하", "북한", "극한", "국한", "북해", "흑해", "독해", "곡해",
+        "박해", "육해", "백해", "역할", "직할", "직함", "목함", "적함", "집합", "복합",
+    ];
+    match word[i] {
+        '히' | '힌' | '힐' | '힘' | '힙' | '혀' | '혔' => true,
+        '합' => matches!(word.get(i + 1), Some('니' | '시' | '디')),
+        '하' | '한' | '할' | '함' | '해' | '했' => {
+            let pair: String = word[i - 1..=i].iter().collect();
+            !NOUNS.contains(&pair.as_str())
+        }
+        _ => false,
+    }
+}
+
+/// Pronunciation of one run of Hangul syllables, as `system` writes it down.
+fn pronounce(word: &[char], system: System) -> Vec<Syl> {
+    let mut s: Vec<Syl> = word.iter().copied().filter_map(to_syl).collect();
+    let revised = matches!(system, System::Revised | System::RevisedHyphen);
+    let north = system == System::McCuneNorth;
     for i in 0..s.len() {
         let last = i + 1 == s.len();
         if last {
@@ -129,7 +190,6 @@ fn pronounce(word: &[Syl]) -> Vec<Syl> {
                 }
                 Some('ㅅ') => {
                     a.pop();
-                    b.ini = Some('ㅆ');
                 }
                 Some('ㄴ') => {
                     a.pop();
@@ -145,46 +205,43 @@ fn pronounce(word: &[Syl]) -> Vec<Syl> {
                 }
             }
         }
-        // Obstruent + ㅎ -> aspirate (축하 추카, 밝히다 발키다).
+        // Obstruent + ㅎ -> aspirate (국화 구콰, 밝히다 발키다).
         let mut from_d = false;
         if b.ini == Some('ㅎ') {
             if let Some(&c) = a.last() {
                 if is_obstruent(c) {
-                    a.pop();
                     let asp = aspirate(match c {
                         'ㅅ' | 'ㅆ' | 'ㅈ' | 'ㅊ' | 'ㅌ' => 'ㄷ',
                         c => c,
                     });
-                    from_d = asp == 'ㅌ';
-                    b.ini = Some(asp);
+                    from_d = asp == 'ㅌ' && matches!(word[i + 1], '히' | '힌' | '힐' | '힘' | '힙' | '혀' | '혔');
+                    // McCune and Reischauer wrote the two sounds (못하다
+                    // mothada, 국화 kukhwa) except where they give ㅊ.
+                    let written_out = if revised { !fuses_h(word, i + 1) } else { system == System::McCune1939 };
+                    if from_d || !written_out {
+                        a.pop();
+                        b.ini = Some(asp);
+                    }
                 }
             }
         }
-        // Palatalization (굳이 구지, 같이 가치, 닫히다 다치다).
-        if b.vow == 'ㅣ' {
-            if b.ini.is_none() {
-                match a.last() {
-                    Some('ㄷ') => {
-                        a.pop();
-                        b.ini = Some('ㅈ');
-                    }
-                    Some('ㅌ') => {
-                        a.pop();
-                        b.ini = Some('ㅊ');
-                    }
-                    _ => {}
-                }
-            } else if from_d && b.ini == Some('ㅌ') {
-                b.ini = Some('ㅊ');
+        // Palatalization (굳이 구지, 같이 가치, 닫히다 다치다, 닫혀 다쳐).
+        if from_d {
+            b.ini = Some('ㅊ');
+        } else if b.vow == 'ㅣ' && b.ini.is_none() {
+            let to = match a.last() {
+                Some('ㄷ') => Some('ㅈ'),
+                Some('ㅌ') => Some('ㅊ'),
+                _ => None,
+            };
+            if to.is_some() {
+                a.pop();
+                b.ini = to;
             }
         }
         // Liaison: the (last) coda consonant moves to an empty onset.
         if b.ini.is_none() && !a.is_empty() && a.last() != Some(&'ㅇ') {
-            let mut c = a.pop().unwrap();
-            if c == 'ㅅ' && !a.is_empty() {
-                c = 'ㅆ'; // 값이 갑씨, 넋이 넉씨
-            }
-            b.ini = Some(c);
+            b.ini = a.pop();
         }
         let next = b.ini;
         close_coda(a, next);
@@ -192,12 +249,8 @@ fn pronounce(word: &[Syl]) -> Vec<Syl> {
         let Some(&f) = a.first() else { continue };
         let mut f = f;
         let mut n = n;
-        // ㄹ after a coda other than ㄹ becomes ㄴ (종로 종노, 독립 동닙).
-        if n == 'ㄹ' && matches!(f, 'ㅁ' | 'ㅇ' | 'ㄱ' | 'ㄷ' | 'ㅂ') {
-            n = 'ㄴ';
-        }
-        // Nasalization of obstruent codas (국물 궁물, 밥만 밤만).
-        if matches!(n, 'ㄴ' | 'ㅁ') {
+        // Nasalization of obstruent codas (국물 궁물, 밥만 밤만, 독립 동닙).
+        if matches!(n, 'ㄴ' | 'ㅁ' | 'ㄹ') {
             f = match f {
                 'ㄱ' => 'ㅇ',
                 'ㄷ' => 'ㄴ',
@@ -205,11 +258,15 @@ fn pronounce(word: &[Syl]) -> Vec<Syl> {
                 f => f,
             };
         }
-        // Lateralization (신라 실라, 설날 설랄).
-        if f == 'ㄴ' && n == 'ㄹ' {
-            f = 'ㄹ';
-        } else if f == 'ㄹ' && n == 'ㄴ' {
-            n = 'ㄹ';
+        // ㄹ after ㅁ and ㅇ is ㄴ (종로 종노), and ㄴ next to ㄹ is ㄹ (신라 실라,
+        // 설날 설랄). The North Korean guideline keeps both letters.
+        if !north {
+            match (f, n) {
+                ('ㅁ' | 'ㅇ', 'ㄹ') => n = 'ㄴ',
+                ('ㄴ', 'ㄹ') => f = 'ㄹ',
+                ('ㄹ', 'ㄴ') => n = 'ㄹ',
+                _ => {}
+            }
         }
         a[0] = f;
         b.ini = Some(n);
@@ -266,30 +323,43 @@ fn coda_roman(c: char) -> &'static str {
     }
 }
 
-fn rr_word(p: &[Syl], out: &mut String) {
+/// Whether two vowels in a row could be read as another pair (해운 hae-un, not
+/// ha-eun) or as one vowel (구이 gu-i, not ㄱㅢ).
+fn vowels_run_together(a: char, b: char) -> bool {
+    let is_vowel = |x: &str| JUNG.iter().any(|&v| vowel_rr(v) == x);
+    let (a, b) = (vowel_rr(a), vowel_rr(b));
+    let s = format!("{a}{b}");
+    is_vowel(&s) || (1..s.len()).any(|k| k != a.len() && is_vowel(&s[..k]) && is_vowel(&s[k..]))
+}
+
+/// ㅇ + a vowel (중앙 jung-ang) reads like ㄴ + ㄱ (반구대 ban-gudae). Before y and
+/// w the standards themselves leave the hyphen out (평양, 강원).
+fn after_ng(vow: char) -> bool {
+    !vowel_rr(vow).starts_with(['y', 'w'])
+}
+
+fn rr_word(p: &[Syl], hyphen: bool, out: &mut String) {
     for (i, s) in p.iter().enumerate() {
-        let prev_l = i > 0 && p[i - 1].fin.first() == Some(&'ㄹ');
+        let prev = if i > 0 { Some(&p[i - 1]) } else { None };
+        let prev_fin = prev.and_then(|x| x.fin.first().copied());
+        if hyphen {
+            let ambiguous = match (prev, prev_fin, s.ini) {
+                (Some(x), None, None) => vowels_run_together(x.vow, s.vow),
+                (_, Some('ㅇ'), None) => after_ng(s.vow),
+                (_, Some('ㄴ'), Some('ㄱ')) => true,
+                // 식칼 sik-kal, not 시깔.
+                (_, Some('ㄱ'), Some('ㅋ')) | (_, Some('ㄷ'), Some('ㅌ')) | (_, Some('ㅂ'), Some('ㅍ')) => true,
+                _ => false,
+            };
+            if ambiguous {
+                out.push('-');
+            }
+        }
         if let Some(c) = s.ini {
             out.push_str(match c {
-                'ㄱ' => "g",
-                'ㄲ' => "kk",
-                'ㄴ' => "n",
-                'ㄷ' => "d",
-                'ㄸ' => "tt",
-                'ㄹ' if prev_l => "l",
+                'ㄹ' if prev_fin == Some('ㄹ') => "l",
                 'ㄹ' => "r",
-                'ㅁ' => "m",
-                'ㅂ' => "b",
-                'ㅃ' => "pp",
-                'ㅅ' => "s",
-                'ㅆ' => "ss",
-                'ㅈ' => "j",
-                'ㅉ' => "jj",
-                'ㅊ' => "ch",
-                'ㅋ' => "k",
-                'ㅌ' => "t",
-                'ㅍ' => "p",
-                _ => "h",
+                c => rr_letter(c),
             });
         }
         out.push_str(vowel_rr(s.vow));
@@ -299,16 +369,66 @@ fn rr_word(p: &[Syl], out: &mut String) {
     }
 }
 
-fn mr_word(p: &[Syl], out: &mut String) {
+/// The consonant letters of chapter 2, with ㄱ ㄷ ㅂ ㄹ always g d b l.
+fn rr_letter(c: char) -> &'static str {
+    match c {
+        'ㄱ' => "g",
+        'ㄲ' => "kk",
+        'ㄴ' => "n",
+        'ㄷ' => "d",
+        'ㄸ' => "tt",
+        'ㄹ' => "l",
+        'ㅁ' => "m",
+        'ㅂ' => "b",
+        'ㅃ' => "pp",
+        'ㅅ' => "s",
+        'ㅆ' => "ss",
+        'ㅇ' => "ng",
+        'ㅈ' => "j",
+        'ㅉ' => "jj",
+        'ㅊ' => "ch",
+        'ㅋ' => "k",
+        'ㅌ' => "t",
+        'ㅍ' => "p",
+        _ => "h",
+    }
+}
+
+/// Chapter 3 clause 8: by spelling, with a hyphen for the silent ㅇ and where
+/// two equal letters meet (있습니다 iss-seubnida), so the Hangul can be restored.
+fn rr_spelling(w: &[Syl], out: &mut String) {
+    for (i, s) in w.iter().enumerate() {
+        let onset = s.ini.map_or("", rr_letter);
+        if i > 0 && (onset.is_empty() || (matches!(onset.as_bytes()[0], b's' | b'j' | b'k' | b't' | b'p') && out.ends_with(&onset[..1]))) {
+            out.push('-');
+        }
+        out.push_str(onset);
+        out.push_str(vowel_rr(s.vow));
+        for &c in &s.fin {
+            out.push_str(rr_letter(c));
+        }
+    }
+}
+
+fn mr_word(p: &[Syl], system: System, out: &mut String) {
+    let original = system == System::McCune1939;
+    let north = system == System::McCuneNorth;
+    let south = !original && !north;
     for (i, s) in p.iter().enumerate() {
         let prev = if i > 0 { Some(&p[i - 1]) } else { None };
         let prev_fin = prev.and_then(|x| x.fin.first().copied());
+        // 가에 and 개, 고에 and 괴 look alike.
+        let e_apart = s.ini.is_none()
+            && s.vow == 'ㅔ'
+            && prev.is_some_and(|x| x.fin.is_empty() && matches!(x.vow, 'ㅏ' | 'ㅑ' | 'ㅘ' | 'ㅗ'));
+        if prev_fin == Some('ㄴ') && s.ini == Some('ㄱ') {
+            out.push(if original { '\'' } else { '-' }); // han'guk, not hanguk (ㅇ+ㄱ)
+        } else if !original && (e_apart || (prev_fin == Some('ㅇ') && s.ini.is_none() && after_ng(s.vow))) {
+            out.push('-');
+        }
         // Plain stops are voiced after a vowel or a sonorant coda.
         let voiced = prev.is_some() && matches!(prev_fin, None | Some('ㄴ' | 'ㄹ' | 'ㅁ' | 'ㅇ'));
         if let Some(c) = s.ini {
-            if c == 'ㄱ' && prev_fin == Some('ㄴ') {
-                out.push('\''); // han'guk, not hanguk (ㅇ+ㄱ)
-            }
             out.push_str(match c {
                 'ㄱ' if voiced => "g",
                 'ㄱ' => "k",
@@ -316,37 +436,58 @@ fn mr_word(p: &[Syl], out: &mut String) {
                 'ㄷ' => "t",
                 'ㅂ' if voiced => "b",
                 'ㅂ' => "p",
-                'ㅈ' if voiced => "j",
+                'ㅈ' if voiced || north => "j",
                 'ㅈ' => "ch",
                 'ㄲ' => "kk",
                 'ㄸ' => "tt",
                 'ㅃ' => "pp",
                 'ㅆ' => "ss",
+                'ㅉ' if north => "jj",
                 'ㅉ' => "tch",
+                'ㅊ' if north => "ch",
+                'ㅋ' if north => "kh",
+                'ㅌ' if north => "th",
+                'ㅍ' if north => "ph",
                 'ㅊ' => "ch'",
                 'ㅋ' => "k'",
                 'ㅌ' => "t'",
                 'ㅍ' => "p'",
-                'ㅅ' if s.vow == 'ㅟ' => "sh",
+                'ㅅ' if (original && s.vow == 'ㅟ') || (south && s.vow == 'ㅣ') => "sh",
                 'ㅅ' => "s",
                 'ㄴ' => "n",
                 'ㅁ' => "m",
-                'ㄹ' if prev_fin == Some('ㄹ') => "l",
+                'ㄹ' if prev_fin == Some('ㄹ') && !north => "l",
                 'ㄹ' => "r",
                 _ => "h",
             });
         }
-        let after_a_o = s.ini.is_none()
-            && prev.is_some_and(|x| x.fin.is_empty() && matches!(x.vow, 'ㅏ' | 'ㅗ'));
-        if s.vow == 'ㅔ' && after_a_o {
-            out.push('ë');
-        } else {
-            out.push_str(vowel_mr(s.vow));
-        }
+        out.push_str(match s.vow {
+            'ㅔ' if original && e_apart => "ë",
+            'ㅝ' if south => "wo",
+            v => vowel_mr(v),
+        });
         if let Some(&f) = s.fin.first() {
-            out.push_str(coda_roman(f));
+            out.push_str(match (f, p.get(i + 1).and_then(|x| x.ini)) {
+                // The table of 1939: 발해 parhae, 못살 mossal, 벚꽃 pŏtkkot, 옷때 ottae.
+                ('ㄹ', Some('ㅎ')) if original => "r",
+                ('ㄷ', Some('ㅅ')) if original => "s",
+                ('ㄱ', Some('ㄲ')) | ('ㄷ', Some('ㄸ' | 'ㅆ' | 'ㅉ')) | ('ㅂ', Some('ㅃ')) if original => "",
+                _ => coda_roman(f),
+            });
         }
     }
+}
+
+/// Clause 8 of 1984 lets the breves and apostrophes go.
+fn without_marks(s: &str) -> String {
+    s.chars()
+        .filter(|&c| c != '\'')
+        .map(|c| match c {
+            'ŏ' => 'o',
+            'ŭ' => 'u',
+            c => c,
+        })
+        .collect()
 }
 
 fn yale_initial(c: char) -> &'static str {
@@ -373,7 +514,7 @@ fn yale_initial(c: char) -> &'static str {
     }
 }
 
-fn yale_vowel(v: char, ini: Option<char>) -> &'static str {
+fn yale_vowel(v: char, ini: Option<char>, short: bool) -> &'static str {
     match v {
         'ㅏ' => "a",
         'ㅐ' => "ay",
@@ -388,8 +529,7 @@ fn yale_vowel(v: char, ini: Option<char>) -> &'static str {
         'ㅙ' => "way",
         'ㅚ' => "oy",
         'ㅛ' => "yo",
-        // ㅡ does not follow labials, so ㅜ is written u after them.
-        'ㅜ' if matches!(ini, Some('ㅁ' | 'ㅂ' | 'ㅃ' | 'ㅍ')) => "u",
+        'ㅜ' if short && matches!(ini, Some('ㅁ' | 'ㅂ' | 'ㅃ' | 'ㅍ')) => "u",
         'ㅜ' => "wu",
         'ㅝ' => "we",
         'ㅞ' => "wey",
@@ -401,7 +541,7 @@ fn yale_vowel(v: char, ini: Option<char>) -> &'static str {
     }
 }
 
-fn yale_word(w: &[Syl], out: &mut String) {
+fn yale_word(w: &[Syl], short: bool, out: &mut String) {
     let mut prev_coda = String::new();
     for s in w {
         let onset = s.ini.map(yale_initial).unwrap_or("");
@@ -421,7 +561,7 @@ fn yale_word(w: &[Syl], out: &mut String) {
             }
         }
         out.push_str(onset);
-        out.push_str(yale_vowel(s.vow, s.ini));
+        out.push_str(yale_vowel(s.vow, s.ini, short));
         prev_coda.clear();
         for c in &s.fin {
             prev_coda.push_str(yale_initial(*c));
@@ -433,25 +573,33 @@ fn yale_word(w: &[Syl], out: &mut String) {
 /// Romanize `text`: Hangul syllables are transcribed, everything else is kept.
 pub fn romanize(text: &str, system: System) -> String {
     let mut out = String::with_capacity(text.len() * 2);
-    let mut run: Vec<Syl> = Vec::new();
-    let flush = |run: &mut Vec<Syl>, out: &mut String| {
+    let mut run: Vec<char> = Vec::new();
+    let flush = |run: &mut Vec<char>, out: &mut String| {
         if run.is_empty() {
             return;
         }
+        let spelled = || -> Vec<Syl> { run.iter().copied().filter_map(to_syl).collect() };
         match system {
-            System::Revised => rr_word(&pronounce(run), out),
-            System::McCuneReischauer => mr_word(&pronounce(run), out),
-            System::Yale => yale_word(run, out),
+            System::Revised => rr_word(&pronounce(run, system), false, out),
+            System::RevisedHyphen => rr_word(&pronounce(run, system), true, out),
+            System::RevisedSpelling => rr_spelling(&spelled(), out),
+            System::McCune1939 | System::McCune1984 | System::McCuneNorth => mr_word(&pronounce(run, system), system, out),
+            System::McCune1984Plain => {
+                let mut word = String::new();
+                mr_word(&pronounce(run, System::McCune1984), System::McCune1984, &mut word);
+                out.push_str(&without_marks(&word));
+            }
+            System::Yale => yale_word(&spelled(), false, out),
+            System::YaleShort => yale_word(&spelled(), true, out),
         }
         run.clear();
     };
     for c in text.chars() {
-        match to_syl(c) {
-            Some(s) => run.push(s),
-            None => {
-                flush(&mut run, &mut out);
-                out.push(c);
-            }
+        if to_syl(c).is_some() {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
         }
     }
     flush(&mut run, &mut out);
@@ -494,7 +642,9 @@ mod tests {
                 ("않아", "ana"),
                 ("닫히다", "dachida"),
                 ("밝히다", "balkida"),
-                ("값이", "gapssi"),
+                ("값이", "gapsi"),
+                ("없어요", "eopseoyo"),
+                ("좋습니다", "joseumnida"),
                 ("읽다", "ikda"),
                 ("맑게", "malge"),
                 ("의사", "uisa"),
@@ -503,10 +653,120 @@ mod tests {
         );
     }
 
+    /// The examples printed in the standard itself, less those that need word
+    /// structure (학여울 hangnyeoul, 알약 allyak, 신문로 sinmunno).
+    #[test]
+    fn revised_official_examples() {
+        check(
+            System::Revised,
+            &[
+                ("구미", "gumi"), ("영동", "yeongdong"), ("백암", "baegam"), ("옥천", "okcheon"), ("합덕", "hapdeok"),
+                ("호법", "hobeop"), ("월곶", "wolgot"), ("벚꽃", "beotkkot"), ("한밭", "hanbat"), ("구리", "guri"),
+                ("설악", "seorak"), ("칠곡", "chilgok"), ("임실", "imsil"), ("울릉", "ulleung"), ("대관령", "daegwallyeong"),
+                ("백마", "baengma"), ("종로", "jongno"), ("왕십리", "wangsimni"), ("별내", "byeollae"),
+                ("신라", "silla"), ("해돋이", "haedoji"), ("같이", "gachi"), ("굳히다", "guchida"), ("좋고", "joko"),
+                ("놓다", "nota"), ("잡혀", "japyeo"), ("낳지", "nachi"), ("묵호", "mukho"), ("집현전", "jiphyeonjeon"),
+                ("압구정", "apgujeong"), ("낙동강", "nakdonggang"), ("죽변", "jukbyeon"), ("낙성대", "nakseongdae"),
+                ("합정", "hapjeong"), ("팔당", "paldang"), ("샛별", "saetbyeol"), ("울산", "ulsan"), ("속리산", "songnisan"),
+                ("극락전", "geungnakjeon"), ("독립문", "dongnimmun"), ("오죽헌", "ojukheon"), ("촉석루", "chokseongnu"),
+            ],
+        );
+        check(
+            System::RevisedHyphen,
+            &[
+                ("중앙", "jung-ang"), ("반구대", "ban-gudae"), ("세운", "se-un"), ("해운대", "hae-undae"),
+                ("평양", "pyeongyang"), ("강원", "gangwon"), ("구이", "gu-i"), ("아이", "ai"), ("우유", "uyu"),
+                ("식칼", "sik-kal"), ("중앙로", "jung-angno"), ("안녕하세요", "annyeonghaseyo"),
+            ],
+        );
+        check(
+            System::RevisedSpelling,
+            &[
+                ("집", "jib"), ("짚", "jip"), ("밖", "bakk"), ("값", "gabs"), ("붓꽃", "buskkoch"), ("먹는", "meogneun"),
+                ("독립", "doglib"), ("문리", "munli"), ("물엿", "mul-yeos"), ("굳이", "gud-i"), ("좋다", "johda"),
+                ("가곡", "gagog"), ("조랑말", "jolangmal"), ("없었습니다", "eobs-eoss-seubnida"), ("아이", "a-i"),
+                ("중앙로", "jung-anglo"), ("맛살", "mas-sal"), ("마쌀", "massal"),
+            ],
+        );
+    }
+
+    /// Verbs and adjectives fuse ㅎ with the stop before it, nouns do not.
+    #[test]
+    fn revised_h_in_nouns() {
+        check(
+            System::Revised,
+            &[
+                ("북한", "bukhan"), ("축하합니다", "chukhahamnida"), ("입학", "iphak"), ("백화점", "baekhwajeom"),
+                ("역할", "yeokhal"), ("복합", "bokhap"), ("꽃향기", "kkothyanggi"), ("착한", "chakan"), ("못하다", "motada"),
+                ("급히", "geupi"), ("시작합니다", "sijakamnida"), ("닫혀", "dachyeo"), ("앉히다", "anchida"), ("맞혔다", "machyeotda"),
+            ],
+        );
+    }
+
+    /// Where the variants part: examples from the papers and guidelines.
+    #[test]
+    fn mccune_reischauer_variants() {
+        for (hangul, original, south, plain, north) in [
+            ("신촌", "sinch'on", "shinch'on", "shinchon", "sinchon"),
+            ("시장", "sijang", "shijang", "shijang", "sijang"),
+            ("쉽다", "shwipta", "swipta", "swipta", "swipta"),
+            ("소원", "sowŏn", "sowon", "sowon", "sowŏn"),
+            ("연구", "yŏn'gu", "yŏn-gu", "yon-gu", "yŏn-gu"),
+            ("영어", "yŏngŏ", "yŏng-ŏ", "yong-o", "yŏng-ŏ"),
+            ("평양", "p'yŏngyang", "p'yŏngyang", "pyongyang", "phyŏngyang"),
+            ("회사에서", "hoesaësŏ", "hoesa-esŏ", "hoesa-eso", "hoesa-esŏ"),
+            ("차고에", "ch'agoë", "ch'ago-e", "chago-e", "chago-e"),
+            ("발해", "parhae", "palhae", "palhae", "palhae"),
+            ("낙하산", "nakhasan", "nak'asan", "nakasan", "nakhasan"),
+            ("못하다", "mothada", "mot'ada", "motada", "mothada"),
+            ("곱하기", "kophagi", "kop'agi", "kopagi", "kophagi"),
+            ("앉히다", "anch'ida", "anch'ida", "anchida", "anchida"),
+            ("주체", "chuch'e", "chuch'e", "chuche", "juche"),
+            ("편지", "p'yŏnji", "p'yŏnji", "pyonji", "phyŏnji"),
+            ("안쪽", "antchok", "antchok", "antchok", "anjjok"),
+            ("빨리", "ppalli", "ppalli", "ppalli", "ppalri"),
+            ("목란", "mongnan", "mongnan", "mongnan", "mongran"),
+            ("독립", "tongnip", "tongnip", "tongnip", "tongrip"),
+            ("은률", "ŭllyul", "ŭllyul", "ullyul", "ŭnryul"),
+            ("압록강", "amnokkang", "amnokkang", "amnokkang", "amrokkang"),
+        ] {
+            assert_eq!(romanize(hangul, System::McCune1939), original, "1939 {hangul}");
+            assert_eq!(romanize(hangul, System::McCune1984), south, "1984 {hangul}");
+            assert_eq!(romanize(hangul, System::McCune1984Plain), plain, "1984 plain {hangul}");
+            assert_eq!(romanize(hangul, System::McCuneNorth), north, "north {hangul}");
+        }
+        check(
+            System::McCune1984,
+            &[
+                ("가구", "kagu"), ("바둑", "paduk"), ("갈비", "kalbi"), ("제주", "cheju"), ("담배", "tambae"),
+                ("받침", "patch'im"), ("시루", "shiru"), ("상표", "sangp'yo"), ("물건", "mulgŏn"), ("진달래", "chindallae"),
+                ("부엌문", "puŏngmun"), ("낚는다", "nangnŭnda"), ("갚는다", "kamnŭnda"), ("심리", "shimni"), ("압력", "amnyŏk"),
+                ("굳이", "kuji"), ("국화", "kuk'wa"), ("밝히다", "palk'ida"), ("맞히다", "mach'ida"), ("작두", "chaktu"),
+                ("장이", "chang-i"), ("종로에", "chongno-e"), ("경복궁", "kyŏngbokkung"), ("오죽헌", "ojuk'ŏn"),
+            ],
+        );
+        check(
+            System::McCuneNorth,
+            &[
+                ("칠보산", "chilbosan"), ("곡산", "koksan"), ("앞산", "apsan"), ("삿갓봉", "satkatpong"), ("울산", "ulsan"),
+                ("닭섬", "taksŏm"), ("붉은", "pulgŭn"), ("앉은", "anjŭn"), ("백마산", "paengmasan"), ("꽃마을", "kkonmaŭl"),
+                ("판교", "phan-gyo"), ("방어동", "pang-ŏdong"), ("평성시", "phyŏngsŏngsi"),
+            ],
+        );
+        check(
+            System::McCune1939,
+            &[
+                ("촬영", "ch'waryŏng"), ("낟알", "nadal"), ("웃어라", "usŏra"), ("앉아", "anja"), ("읊어", "ŭlp'ŏ"),
+                ("속히", "sokhi"), ("많네", "manne"), ("끓고", "kkŭlk'o"), ("굳히다", "kuch'ida"), ("없어", "ŏpsŏ"),
+                ("못살", "mossal"), ("학교에", "hakkyoe"),
+            ],
+        );
+    }
+
     #[test]
     fn mccune_reischauer() {
         check(
-            System::McCuneReischauer,
+            System::McCune1939,
             &[
                 ("안녕하세요", "annyŏnghaseyo"),
                 ("한국", "han'guk"),
@@ -537,7 +797,7 @@ mod tests {
             &[
                 ("한글", "hankul"),
                 ("서울", "sewul"),
-                ("부산", "pusan"),
+                ("부산", "pwusan"),
                 ("김치", "kimchi"),
                 ("늙은", "nulk.un"),
                 ("같이", "kath.i"),
@@ -549,6 +809,28 @@ mod tests {
                 ("값", "kaps"),
             ],
         );
+    }
+
+    #[test]
+    fn yale_u_after_labials() {
+        for (hangul, full, short) in [
+            ("무슨", "mwusun", "musun"),
+            ("물", "mwul", "mul"),
+            ("부", "pwu", "pu"),
+            ("뿌리", "ppwuli", "ppuli"),
+            ("풀", "phwul", "phul"),
+            // ㅡ after a labial: loanwords and stems in 쁘, 프.
+            ("브라질", "pulacil", "pulacil"),
+            ("프랑스", "phulangsu", "phulangsu"),
+            ("바쁘다", "papputa", "papputa"),
+            // Only ㅜ itself is shortened.
+            ("뭐", "mwe", "mwe"),
+            ("뷔페", "pwiphey", "pwiphey"),
+            ("구두", "kwutwu", "kwutwu"),
+        ] {
+            assert_eq!(romanize(hangul, System::Yale), full, "{hangul}");
+            assert_eq!(romanize(hangul, System::YaleShort), short, "{hangul}");
+        }
     }
 
     #[test]

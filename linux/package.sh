@@ -8,6 +8,9 @@ format=${1:-}
 wheelhouse=${WHEELHOUSE:?Set WHEELHOUSE to an offline wheel directory}
 # Without the bundled subset the candidate window cannot fetch the full font either.
 FONTS=${FONTS:?Set FONTS to the directory made by macos/tools/prepare_fonts.py, or to "none"}
+# Spacing model of the core (.hctg). "none" lets the helper space text.
+MODEL=${MODEL:-$root/build/models/spacing.hctg}
+[ "$MODEL" = none ] || [ -f "$MODEL" ] || { echo "Missing spacing model: $MODEL" >&2; exit 1; }
 . "$root/packaging/product.env"
 case "$format" in deb|rpm) ;; *) echo 'Usage: WHEELHOUSE=/path/to/wheels linux/package.sh deb|rpm' >&2; exit 2;; esac
 for f in linux/ibus-engine-maimusi linux/adapter.py linux/maimusi.xml linux/settings_store.py linux/preferences.py linux/maimusi-preferences linux/candidate_window.py linux/candidate_theme.py linux/wordbook.py linux/platform_services.py linux/update_notice.py; do
@@ -33,6 +36,7 @@ lib="$stage/usr/lib/maimusi"
 export RUSTFLAGS="--remap-path-prefix=$root=/src --remap-path-prefix=$HOME=/build"
 CARGO_TARGET_DIR="$root/linux/build/cargo" cargo build --manifest-path "$root/core/Cargo.toml" --release --locked
 install -m755 "$root/linux/build/cargo/release/libhangul_core.so" "$lib/"
+[ "$MODEL" = none ] || install -m644 "$MODEL" "$lib/spacing.hctg"
 install -m755 "$root/linux/ibus-engine-maimusi" "$lib/"
 install -m644 "$root/linux/adapter.py" "$lib/"
 install -m644 "$root/linux/"{settings_store.py,preferences.py,candidate_window.py,candidate_theme.py,wordbook.py,platform_services.py,update_notice.py} "$lib/"
@@ -91,6 +95,7 @@ export PYTHONPATH="/usr/lib/maimusi/python"
 exec /usr/bin/python3 "$@"
 SH
 chmod 755 "$lib/kiwi-python"
+# No model but the spacing model belongs in the package.
 if find "$stage" \( -iname '*.hspm' -o -iname '*.npz' -o -name '*.pyc' \) -print | grep .; then echo 'Forbidden model or bytecode in payload' >&2; exit 1; fi
 licenses="$stage/usr/share/doc/maimusi/licenses"
 python3 "$root/packaging/render.py" "$root/packaging/LICENSE.txt.in" "$licenses/LICENSE.txt" 'NAME_KO=매무시' 'NAME_EN=Maimusi' 'COPYRIGHT=Copyright © 2026 Sebansios. All rights reserved.' 'PUBLISHER=Sebansios' 'SUPPORT_EMAIL=admin@sebansios.com' "WEBSITE=$WEBSITE"

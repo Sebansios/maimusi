@@ -69,7 +69,7 @@ class Service:
     def handle(self, request):
         op = request.get("op")
         if op == "ping":
-            return {"version": __version__, "engine_version": __engine_version__, "refiner": self.spacer.refiner_info}
+            return {"version": __version__, "engine_version": __engine_version__}
         if op == "learn":
             # 손으로 고친 경계에서 기억할 어절과 단어를 뽑아 돌려준다. 저장은 호스트가 한다.
             from .user_spacing import learn
@@ -124,6 +124,13 @@ class Service:
                 from .spacing_preferences import SpacingPreferences
                 preferences = SpacingPreferences.from_host(request["spacing"])
             return {"text": self.spacer.space(text, preferences)}
+        if op == "gloss":
+            # 훈음만 친 글인지. 그렇다면 입력기가 띄우지 않고 붙여 둔다.
+            from .advanced_transform import hanja_gloss_split
+            text = request.get("text")
+            if not isinstance(text, str) or len(text) > MAX_TEXT:
+                raise ValueError("text")
+            return {"whole": self.hanja_gloss and bool(hanja_gloss_split(text))}
         if op == "candidates":
             word = request.get("word")
             if not isinstance(word, str) or not word or len(word) > 256:
@@ -147,8 +154,7 @@ def main(argv=None):
     except Exception as exc:  # model or data missing or broken
         _reply({"op": "ready", "ok": False, "error": type(exc).__name__})
         return 1
-    _reply({"op": "ready", "ok": True, "version": __version__, "engine_version": __engine_version__, "engine": "kiwi",
-            "refiner": service.spacer.refiner_info})
+    _reply({"op": "ready", "ok": True, "version": __version__, "engine_version": __engine_version__, "engine": "kiwi"})
     while True:
         line = sys.stdin.readline()
         if not line:
