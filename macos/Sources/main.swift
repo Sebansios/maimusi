@@ -46,6 +46,27 @@ if arguments.contains(where: { ["--register", "--enable", "--select", "--unregis
     exit(Installer.run(arguments))
 }
 
+if let unknown = arguments.dropFirst().first(where: { $0.hasPrefix("--") }) {
+    print("unknown option: \(unknown)")
+    exit(64)
+}
+
+// macOS keeps one address per input method. A second copy would replace it with its own, and once that
+// copy ends no newly opened app can reach the input method. During an update the old copy may still be ending.
+func anotherCopyRuns() -> Bool {
+    let me = ProcessInfo.processInfo.processIdentifier
+    return NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+        .contains { $0.processIdentifier != me && !$0.isTerminated }
+}
+for _ in 0..<20 where anotherCopyRuns() {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+}
+if anotherCopyRuns() {
+    Log.lifecycle.notice("already running; this copy ends")
+    print("already running")
+    exit(0)
+}
+
 let info = Bundle.main.infoDictionary ?? [:]
 guard let connection = info["InputMethodConnectionName"] as? String,
       let server = IMKServer(name: connection, bundleIdentifier: Bundle.main.bundleIdentifier)
