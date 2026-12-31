@@ -9,3 +9,9 @@ python3 tools/make_readme_demo.py
 ```
 
 렌더러 실행 파일은 임시 디렉터리에만 생성합니다.
+
+`readme-candidates.gif`는 고정 예문을 띄어 쓴 뒤 ←로 `지구에`를 고르고 ↓로 🌍를 골라 Enter로 확정하는 데모입니다. 후보 창은 앱의 `CandidateView`로 그리며, 색은 위 데모에 맞춘 테마입니다. 후보와 설명은 0.6.0에서 기본 설정으로 실제로 나온 것을 옮겼습니다. 후보가 바뀌면 `tools/make_readme_candidates.py`의 목록을 고칩니다.
+
+```sh
+python3 tools/make_readme_candidates.py
+```

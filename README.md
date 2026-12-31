@@ -11,7 +11,7 @@ Hangul input method with automatic spacing.
 
 ![한글 조합과 자동 띄어쓰기 데모](docs/assets/readme-demo.gif)
 
-공식 제품 페이지의 데모 형식을 사용한 설명 애니메이션입니다.
+![후보 창에서 ‘지구’를 이모지로 바꾸는 데모](docs/assets/readme-candidates.gif)
 
 ```
 나는학교에간다        ⎵ →  나는 학교에 간다
