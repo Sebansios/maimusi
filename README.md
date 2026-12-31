@@ -1,13 +1,11 @@
 # 매무시 (Maimusi)
 
-띄어쓰기 없이 입력하고 **스페이스**를 누르면 문장 전체가 자동으로 띄어쓰기되는 한글 입력기입니다.
-운영체제의 입력 소스로 설치합니다. 입력 처리는 기기 안에서 수행하며, 사용자가 등록한 단어와
-직접 고친 띄어쓰기 일부는 기기에 저장할 수 있습니다. 앱별 입력·재편집 지원 범위는 다릅니다.
-자세한 데이터 처리는 [개인정보 안내](docs/PRIVACY.md)를 참고하세요.
+한국어 | [English](README.en.md)
 
-Hangul input method with automatic spacing.
+띄어쓰기 없이 입력하고 **스페이스**를 누르면 문장 전체를 자동으로 띄어 쓰는 한글 입력기입니다.
+macOS, Windows, Linux에서 쓸 수 있습니다.
 
-‘매무시’는 **매번 띄어쓰기하는 수고를 무시해도 되는 입력방식**이라는 뜻에서 붙인 이름입니다.
+**[내려받기](https://mms.sebansios.com/download/)** · [설명서](https://mms.sebansios.com/docs/) · [판 이력](https://mms.sebansios.com/history/) · [개인정보](https://mms.sebansios.com/privacy/) · [문의](https://mms.sebansios.com/feedback/)
 
 ![한글 조합과 자동 띄어쓰기 데모](docs/assets/readme-demo.gif)
 
@@ -18,11 +16,16 @@ Hangul input method with automatic spacing.
 아버지가방에들어가신다  ⎵ →  아버지가 방에 들어가신다
 ```
 
+운영체제의 입력 소스로 설치합니다. 입력 처리는 기기 안에서 수행하며, 사용자가 등록한 단어와
+직접 고친 띄어쓰기 일부는 기기에 저장할 수 있습니다. 앱별 입력·재편집 지원 범위는 다릅니다.
+자세한 데이터 처리는 [개인정보 안내](docs/PRIVACY.md)를 참고하세요.
+
+‘매무시’는 **매번 띄어쓰기하는 수고를 무시해도 되는 입력방식**이라는 뜻에서 붙인 이름입니다.
+
 ## 상태
 
 현재 소스의 제품 버전은 **0.6.0**, 엔진 버전은 **0.2.0**입니다.
 버전 정본은 [versions.json](versions.json)이며, 개발 소스와 이미 배포된 설치 파일은 구분합니다.
-제품 안내는 [매무시 사이트](https://mms.sebansios.com/)에 있습니다. [내려받기](https://mms.sebansios.com/download/), [설명서](https://mms.sebansios.com/docs/), [개인정보](https://mms.sebansios.com/privacy/), [문의](https://mms.sebansios.com/feedback/)로 바로 갈 수 있습니다.
 기능 변경은 [릴리스 설명](docs/release/0.6.0.md)에 정리합니다.
 
 | 플랫폼 | 상태 |

@@ -3,6 +3,7 @@
   "files": [
     ".gitignore",
     ".gitattributes",
+    "README.en.md",
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "versions.json",
